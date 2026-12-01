@@ -171,10 +171,9 @@ export async function POST(req: NextRequest) {
         throw new Error("No products selected for upsert");
       }
 
-      // const price = data?.price ?? 0;
-      // const quantity = data?.quantity ?? 0;
-      const price = data?.price ?? null;
-      const quantity = data?.quantity ?? 999999999;
+      // null = field not provided → keep existing value on update
+      const price = data?.price !== undefined ? data.price : null;
+      const quantity = data?.quantity !== undefined ? data.quantity : null;
 
       /* ---- Completeness gate (ticket 111) ----
          A product that isn't active or has no image must not be *newly*
@@ -228,15 +227,21 @@ export async function POST(req: NextRequest) {
             $1,
             p.id,
             COALESCE($3::numeric, p.base_price),
-            COALESCE($4, 0),
+            COALESCE($4::int, 0),
             1
           FROM store_products p
           WHERE p.id = ANY($2::uuid[])
 
           ON CONFLICT (store_id, product_id)
           DO UPDATE SET
-            price = COALESCE(EXCLUDED.price, store_product_catalog.price),
-            quantity = COALESCE(EXCLUDED.quantity, store_product_catalog.quantity),
+            price = CASE
+              WHEN $3::numeric IS NOT NULL THEN EXCLUDED.price
+              ELSE store_product_catalog.price
+            END,
+            quantity = CASE
+              WHEN $4::int IS NOT NULL THEN $4::int
+              ELSE store_product_catalog.quantity
+            END,
             updated_at = now()
           `,
           [store_id, allowedIds, price, quantity],

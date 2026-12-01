@@ -139,10 +139,9 @@ export default function ProductsCatalogComponent() {
         p.product_id === product_id
           ? {
               ...p,
-              // ...(field === "price"
-                 store_price: value,
-                  is_overridden: true ,
-                // : { quantity: value }),
+              ...(field === "price"
+                ? { store_price: value, is_overridden: true }
+                : { quantity: value }),
               assigned: true, // ✅ instantly reflect in UI
             }
           : p,
@@ -537,7 +536,19 @@ export default function ProductsCatalogComponent() {
     },
     {
       title: "Qty",
-      render: (_: any, record: CatalogProduct) => record.quantity ?? 0,
+      render: (_: any, record: CatalogProduct) => (
+        <input
+          type="number"
+          min={0}
+          value={record.quantity ?? 0}
+          onChange={(e) => {
+            const value = Number(e.target.value);
+            if (Number.isNaN(value) || value < 0) return;
+            updateField(record.product_id, "quantity", value);
+          }}
+          className="w-20 border px-2 py-1"
+        />
+      ),
     },
     {
       title: "Assigned",
