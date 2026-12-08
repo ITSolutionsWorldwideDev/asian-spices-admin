@@ -47,6 +47,9 @@ export async function GET() {
       "Status",
       "Images",
       "B2B Prices",
+      // Optional JSON columns — empty / invalid cells are ignored on import
+      "Info Sections",
+      "Nutrition",
     ];
 
     // `sheet.columns` is empty until rows exist, so setting `.width` on it
@@ -69,6 +72,20 @@ export async function GET() {
     // Category, subcategory, and brand can be any name (created on import).
     const sampleCountry = countries.rows[0];
 
+    const sampleInfoSections = JSON.stringify([
+      { title: "Usage", description: "Add a pinch to curries and rice dishes." },
+      {
+        title: "Goes well with",
+        description: "",
+        links: [{ label: "Basmati rice", href: "/rice" }],
+      },
+    ]);
+    const sampleNutrition = JSON.stringify([
+      { label: "Energy", value: "1500 kJ / 360 kcal" },
+      { label: "Fat", value: "14 g" },
+      { label: "of which saturates", value: "2 g", indented: true },
+    ]);
+
     sheet.addRow([
       "Sample Product",
       "slug",
@@ -88,6 +105,8 @@ export async function GET() {
       "Active",
       "",
       '[{"min_quantity":10,"price":90}]',
+      sampleInfoSections,
+      sampleNutrition,
     ]);
 
     sheet.addRow([
@@ -109,6 +128,8 @@ export async function GET() {
       "Active",
       "",
       '[{"min_quantity":10,"price":90}]',
+      sampleInfoSections,
+      sampleNutrition,
     ]);
 
     sheet.getRow(1).font = { bold: true };

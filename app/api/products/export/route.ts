@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { pool } from "@/core/db";
+import { parseInfoSections, parseNutrition } from "@/lib/validations/productContent";
 
 type ExportRow = {
   name: string;
@@ -24,6 +25,8 @@ type ExportRow = {
   status: number | null;
   images: string | null;
   b2b_prices: unknown;
+  info_sections: unknown;
+  nutrition: unknown;
 };
 
 export async function GET() {
@@ -47,6 +50,9 @@ export async function GET() {
       p.discount_type,
       p.discount_value,
       p.status,
+      -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
+      to_jsonb(p) -> 'info_sections' AS info_sections,
+      to_jsonb(p) -> 'nutrition' AS nutrition,
       (
         SELECT string_agg(spi.url, ',' ORDER BY spi.sort_order ASC NULLS LAST, spi.id ASC)
         FROM store_product_images spi
@@ -97,6 +103,8 @@ export async function GET() {
     "Status",
     "Images",
     "B2B Prices",
+    "Info Sections",
+    "Nutrition",
   ];
 
   sheet.columns = headers.map((header) => ({
@@ -121,6 +129,8 @@ export async function GET() {
       Array.isArray(row.b2b_prices) && row.b2b_prices.length > 0
         ? JSON.stringify(row.b2b_prices)
         : "";
+    const infoSections = parseInfoSections(row.info_sections).items;
+    const nutrition = parseNutrition(row.nutrition).items;
 
     sheet.addRow([
       row.name ?? "",
@@ -141,6 +151,8 @@ export async function GET() {
       row.status ? "Active" : "Inactive",
       row.images ?? "",
       b2b,
+      infoSections.length > 0 ? JSON.stringify(infoSections) : "",
+      nutrition.length > 0 ? JSON.stringify(nutrition) : "",
     ]);
   }
 

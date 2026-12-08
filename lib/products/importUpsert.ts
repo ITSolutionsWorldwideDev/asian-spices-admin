@@ -3,8 +3,18 @@
 import { normalizeProductCode } from "@/lib/products/uniqueCodes";
 import { excelWeight } from "@/lib/products/excelRow";
 import { productSlug } from "@/lib/utils/slugify";
+import {
+  parseInfoSections,
+  parseNutrition,
+  type ProductInfoSection,
+  type ProductNutritionRow,
+} from "@/lib/validations/productContent";
 
 export type ImportAction = "create" | "update" | "skip";
+
+/** Excel column names for the JSON content columns */
+export const INFO_SECTIONS_HEADER = "Info Sections";
+export const NUTRITION_HEADER = "Nutrition";
 
 export type ExistingProduct = {
   id: number;
@@ -25,6 +35,8 @@ export type ExistingProduct = {
   subcategory: string | null;
   brand: string | null;
   b2b_prices: Array<{ min_quantity: number; price: number }> | null;
+  info_sections: ProductInfoSection[];
+  nutrition: ProductNutritionRow[];
 };
 
 export type ResolvedImportValues = {
@@ -46,6 +58,13 @@ export type ResolvedImportValues = {
   status: number;
   b2bPrices: Array<{ min_quantity: number; price: number }> | null;
   b2bPricesProvided: boolean;
+  infoSections: ProductInfoSection[];
+  /** false when the cell is missing, empty, or not valid JSON — then the DB value is kept */
+  infoSectionsProvided: boolean;
+  nutrition: ProductNutritionRow[];
+  nutritionProvided: boolean;
+  /** Non-blocking notes for the preview (e.g. bad JSON that was ignored) */
+  warnings: string[];
 };
 
 const DEFAULT_QUANTITY = 9999;
@@ -90,6 +109,35 @@ function parseB2bPrices(
   }
 }
 
+function cellIsEmpty(raw: unknown): boolean {
+  return raw === undefined || raw === null || String(raw).trim() === "";
+}
+
+/**
+ * Read one JSON content cell. Never throws.
+ * - empty / missing cell → not provided (keep DB value)
+ * - invalid JSON or not a list → not provided + warning
+ * - list with some bad entries → keep the good entries + warning
+ */
+function readContentCell<T>(
+  raw: unknown,
+  header: string,
+  parse: (raw: unknown) => { items: T[]; hadProblems: boolean },
+  warnings: string[],
+): { items: T[]; provided: boolean } {
+  if (cellIsEmpty(raw)) return { items: [], provided: false };
+
+  const { items, hadProblems } = parse(raw);
+  if (!hadProblems) return { items, provided: true };
+
+  if (items.length === 0) {
+    warnings.push(`${header}: not valid JSON — ignored (current value kept)`);
+    return { items: [], provided: false };
+  }
+  warnings.push(`${header}: some entries were invalid and skipped`);
+  return { items, provided: true };
+}
+
 function b2bKey(
   tiers: Array<{ min_quantity: number; price: number }> | null | undefined,
 ): string {
@@ -120,6 +168,20 @@ export function resolveImportValues(
   const b2bPricesProvided =
     b2bRaw !== undefined && b2bRaw !== null && String(b2bRaw).trim() !== "";
 
+  const warnings: string[] = [];
+  const infoSections = readContentCell(
+    row[INFO_SECTIONS_HEADER],
+    INFO_SECTIONS_HEADER,
+    parseInfoSections,
+    warnings,
+  );
+  const nutrition = readContentCell(
+    row[NUTRITION_HEADER],
+    NUTRITION_HEADER,
+    parseNutrition,
+    warnings,
+  );
+
   return {
     name: normText(row.Name),
     slug: productSlug(
@@ -142,6 +204,11 @@ export function resolveImportValues(
     status: normText(row.Status) === "Inactive" ? 0 : 1,
     b2bPrices: b2bPricesProvided ? parseB2bPrices(b2bRaw) : null,
     b2bPricesProvided,
+    infoSections: infoSections.items,
+    infoSectionsProvided: infoSections.provided,
+    nutrition: nutrition.items,
+    nutritionProvided: nutrition.provided,
+    warnings,
   };
 }
 
@@ -224,6 +291,19 @@ export function getProductChanges(
     if (b2bKey(existing.b2b_prices) !== b2bKey(next.b2bPrices)) {
       changes.push("B2B Prices");
     }
+  }
+
+  if (
+    next.infoSectionsProvided &&
+    JSON.stringify(existing.info_sections ?? []) !== JSON.stringify(next.infoSections)
+  ) {
+    changes.push(INFO_SECTIONS_HEADER);
+  }
+  if (
+    next.nutritionProvided &&
+    JSON.stringify(existing.nutrition ?? []) !== JSON.stringify(next.nutrition)
+  ) {
+    changes.push(NUTRITION_HEADER);
   }
 
   return changes;

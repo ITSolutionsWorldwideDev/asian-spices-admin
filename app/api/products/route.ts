@@ -14,6 +14,8 @@ import {
   allocateUniqueProductSlug,
   resolveBrandNameForSlug,
 } from "@/lib/products/product-slug";
+import { validateProductContent } from "@/lib/validations/productContent";
+import { saveProductContent } from "@/lib/products/productContent";
 
 /* ------------------ GET (List Products) ------------------ */
 export async function GET(req: NextRequest) {
@@ -99,6 +101,13 @@ export async function POST(req: NextRequest) {
   try {
     await client.query("BEGIN");
     const body = await req.json();
+
+    const content = validateProductContent(body);
+    if (!content.ok) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ error: content.error }, { status: 400 });
+    }
+
     let sku = normalizeProductCode(body.sku);
     let itemCode = normalizeProductCode(body.item_code);
 
@@ -169,6 +178,8 @@ export async function POST(req: NextRequest) {
     ]);
 
     const productId = productResult.rows[0].id;
+
+    await saveProductContent(client, productId, content.value);
 
     if (body.country_ids?.length) {
       const values = body.country_ids.map((_: any, i: number) => `($1, $${i + 2})`).join(",");

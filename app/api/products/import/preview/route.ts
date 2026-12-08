@@ -21,6 +21,7 @@ import {
   type ExistingProduct,
   type ImportAction,
 } from "@/lib/products/importUpsert";
+import { parseInfoSections, parseNutrition } from "@/lib/validations/productContent";
 
 const REQUIRED_HEADERS = [
   "Name",
@@ -84,6 +85,9 @@ export async function POST(req: NextRequest) {
         p.discount_value,
         p.status,
         p.country_of_origin,
+        -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
+        to_jsonb(p) -> 'info_sections' AS info_sections,
+        to_jsonb(p) -> 'nutrition' AS nutrition,
         c.name AS category,
         sc.name AS subcategory,
         b.name AS brand,
@@ -126,6 +130,8 @@ export async function POST(req: NextRequest) {
       if (!Array.isArray(product.b2b_prices)) {
         product.b2b_prices = [];
       }
+      product.info_sections = parseInfoSections(product.info_sections).items;
+      product.nutrition = parseNutrition(product.nutrition).items;
     }
 
     const maxSkuSeq = await getMaxNumericSkuSequence(client);
@@ -141,6 +147,7 @@ export async function POST(req: NextRequest) {
       changes: string[];
       fieldErrors: Record<string, string>;
       errors: string[];
+      warnings: string[];
     }> = [];
 
     const skusSeenInFile = new Set<string>();
@@ -219,6 +226,7 @@ export async function POST(req: NextRequest) {
 
       let action: ImportAction | "error" = "error";
       let changes: string[] = [];
+      let warnings: string[] = [];
 
       if (Object.keys(fieldErrors).length === 0) {
         let sku = providedSku;
@@ -276,6 +284,7 @@ export async function POST(req: NextRequest) {
           row["Item Code"] = itemCode;
 
           const values = resolveImportValues(row, { sku, itemCode });
+          warnings = values.warnings;
           action = decideImportAction(existing, values);
           if (existing && action === "update") {
             changes = getProductChanges(existing, values);
@@ -295,6 +304,7 @@ export async function POST(req: NextRequest) {
         changes,
         fieldErrors,
         errors,
+        warnings,
       });
     }
 

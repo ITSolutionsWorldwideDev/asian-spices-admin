@@ -24,6 +24,16 @@ import LoaderOverlay from "@/components/layout/loader-overlay";
 import RHFSelect from "./FormSections/RHFSelect";
 import FeaturedImageUpload from "@/components/media/FeaturedImageUpload";
 import { productSlug, slugify } from "@/lib/utils/slugify";
+import {
+  InfoSectionsEditor,
+  NutritionEditor,
+  cleanInfoSections,
+  cleanNutrition,
+  toInfoSectionDrafts,
+  toNutritionDrafts,
+  type InfoSectionDraft,
+  type NutritionRowDraft,
+} from "./ProductContentEditor";
 
 // const MemoTextEditor = memo(TextEditorNew);
 
@@ -158,6 +168,9 @@ export default function ProductFormComponent({
   const [saving, setSaving] = useState(false);
 
   const [b2bPrices, setB2bPrices] = useState<TierPrice[]>([]);
+  // Product page info blocks + nutrition table (saved as JSONB)
+  const [infoSections, setInfoSections] = useState<InfoSectionDraft[]>([]);
+  const [nutritionRows, setNutritionRows] = useState<NutritionRowDraft[]>([]);
   const [selectedMedia, setSelectedMedia] = useState<number[]>([]);
   const [primaryMedia, setPrimaryMedia] = useState<number | null>(null);
   const [promoCodes, setPromoCodes] = useState<
@@ -468,6 +481,7 @@ export default function ProductFormComponent({
   const [pricingOpen, setPricingOpen] = useState(true);
   const [storesOpen, setStoresOpen] = useState(true);
   const [imagesOpen, setImagesOpen] = useState(true);
+  const [contentOpen, setContentOpen] = useState(true);
 
   // ---------------- Discount ----------------
 
@@ -529,6 +543,8 @@ export default function ProductFormComponent({
         country_of_origin: originCountry?.label ?? null,
         b2b_prices: b2bPrices,
         store_ids: selectedStoreIds,
+        info_sections: cleanInfoSections(infoSections),
+        nutrition: cleanNutrition(nutritionRows),
       });
 
       const url =
@@ -766,6 +782,8 @@ export default function ProductFormComponent({
         setValue("discount_value", data.discount_value || null);
         setValue("description", data.description || "");
         setValue("health_benefits", data.health_benefits || "");
+        setInfoSections(toInfoSectionDrafts(data.info_sections));
+        setNutritionRows(toNutritionDrafts(data.nutrition));
 
         setValue(
           "country_ids",
@@ -1071,6 +1089,40 @@ export default function ProductFormComponent({
                         onChange={field.onChange}
                       />
                     )}
+                    disabled={isView}
+                  />
+                </div>
+              </div>
+            </Accordion>
+
+            <Accordion
+              title="Product Page Sections & Nutrition"
+              icon={Info}
+              open={contentOpen}
+              onToggle={() => setContentOpen(!contentOpen)}
+            >
+              <div className="p-4 space-y-6">
+                <div>
+                  <h5 className="font-medium mb-1">Info Sections</h5>
+                  <p className="text-sm text-gray-500 mb-3">
+                    Extra blocks shown under the description on the product page.
+                  </p>
+                  <InfoSectionsEditor
+                    value={infoSections}
+                    onChange={setInfoSections}
+                    disabled={isView}
+                  />
+                </div>
+
+                <div className="border-t pt-4">
+                  <h5 className="font-medium mb-1">Nutritional Value</h5>
+                  <p className="text-sm text-gray-500 mb-3">
+                    Rows for the nutrition table. Tick &quot;Indented&quot; for sub-rows
+                    like &quot;of which sugars&quot;.
+                  </p>
+                  <NutritionEditor
+                    value={nutritionRows}
+                    onChange={setNutritionRows}
                     disabled={isView}
                   />
                 </div>
