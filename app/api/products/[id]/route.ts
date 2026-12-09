@@ -13,11 +13,13 @@ import {
   resolveBrandNameForSlug,
 } from "@/lib/products/product-slug";
 import {
-  parseInfoSections,
   parseNutrition,
   validateProductContent,
 } from "@/lib/validations/productContent";
-import { saveProductContent } from "@/lib/products/productContent";
+import {
+  resolveInfoSections,
+  saveProductContent,
+} from "@/lib/products/productContent";
 
 const DEFAULT_STORE_ID = "afef3fd5-c31a-440a-ae56-99eca0b24359";
 
@@ -42,11 +44,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     [id]
   );
 
+  const row = product.rows[0];
   return NextResponse.json({
-    ...product.rows[0],
-    // Columns may be missing (no migration yet) or hold bad data — always send clean arrays
-    info_sections: parseInfoSections(product.rows[0].info_sections).items,
-    nutrition: parseNutrition(product.rows[0].nutrition).items,
+    ...row,
+    // Prefer info_sections JSON (keeps links); fall back to field1–field5 label/value
+    info_sections: resolveInfoSections(row.info_sections, row),
+    nutrition: parseNutrition(row.nutrition).items,
     prices: prices.rows,
     images: images.rows,
     country_ids,

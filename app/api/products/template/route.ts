@@ -3,6 +3,8 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { pool } from "@/core/db";
+import { infoFieldHeaders } from "@/lib/products/productContent";
+import { MAX_INFO_SECTIONS } from "@/lib/validations/productContent";
 
 interface QueryRowItem {
   id: number | string;
@@ -28,6 +30,12 @@ export async function GET() {
 
     const sheet = workbook.addWorksheet("Products");
 
+    const infoHeaders: string[] = [];
+    for (let i = 1; i <= MAX_INFO_SECTIONS; i++) {
+      const { label, value } = infoFieldHeaders(i);
+      infoHeaders.push(label, value);
+    }
+
     const headers = [
       "Name",
       "Slug",
@@ -47,15 +55,15 @@ export async function GET() {
       "Status",
       "Images",
       "B2B Prices",
-      // Optional JSON columns — empty / invalid cells are ignored on import
-      "Info Sections",
+      // Five fixed label/value pairs → store_products.field1–field5
+      ...infoHeaders,
       "Nutrition",
     ];
 
     // `sheet.columns` is empty until rows exist, so setting `.width` on it
     // here was a no-op — every column rendered at Excel's default (narrow)
     // width. Assigning column defs up front actually sizes them.
-    sheet.columns = headers.map(() => ({ width: 24 }));
+    sheet.columns = headers.map(() => ({ width: 22 }));
 
     sheet.views = [{ state: "frozen", ySplit: 1 }];
 
@@ -72,14 +80,19 @@ export async function GET() {
     // Category, subcategory, and brand can be any name (created on import).
     const sampleCountry = countries.rows[0];
 
-    const sampleInfoSections = JSON.stringify([
-      { title: "Usage", description: "Add a pinch to curries and rice dishes." },
-      {
-        title: "Goes well with",
-        description: "",
-        links: [{ label: "Basmati rice", href: "/rice" }],
-      },
-    ]);
+    // Sample: two of the five info slots filled (plain text — no JSON)
+    const sampleInfoCells = [
+      "Usage",
+      "Add a pinch to curries and rice dishes.",
+      "Goes well with",
+      "Basmati rice, lentils",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ];
     const sampleNutrition = JSON.stringify([
       { label: "Energy", value: "1500 kJ / 360 kcal" },
       { label: "Fat", value: "14 g" },
@@ -94,7 +107,7 @@ export async function GET() {
       "Spices & Herbs",
       "Ground Spices",
       "Asian Spices",
-      "India",
+      sampleCountry?.name ?? "India",
       " description",
       "health benefit",
       100,
@@ -105,7 +118,7 @@ export async function GET() {
       "Active",
       "",
       '[{"min_quantity":10,"price":90}]',
-      sampleInfoSections,
+      ...sampleInfoCells,
       sampleNutrition,
     ]);
 
@@ -128,7 +141,7 @@ export async function GET() {
       "Active",
       "",
       '[{"min_quantity":10,"price":90}]',
-      sampleInfoSections,
+      ...sampleInfoCells,
       sampleNutrition,
     ]);
 

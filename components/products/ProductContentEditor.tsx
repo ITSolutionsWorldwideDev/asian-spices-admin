@@ -5,6 +5,9 @@
 
 import { PlusCircle, Trash2, ArrowUp, ArrowDown } from "react-feather";
 import {
+  MAX_INFO_DESCRIPTION,
+  MAX_INFO_SECTIONS,
+  MAX_INFO_TITLE,
   parseInfoSections,
   parseNutrition,
 } from "@/lib/validations/productContent";
@@ -27,16 +30,18 @@ export type NutritionRowDraft = {
 
 /* ------------------ Helpers ------------------ */
 
-/** DB / API value → editor rows. Bad data becomes an empty list. */
+/** DB / API value → editor rows. Bad data becomes an empty list (max 5). */
 export function toInfoSectionDrafts(raw: unknown): InfoSectionDraft[] {
-  return parseInfoSections(raw).items.map((section) => ({
-    title: section.title,
-    description: section.description,
-    links: (section.links ?? []).map((link) => ({
-      label: link.label,
-      href: link.href ?? "",
-    })),
-  }));
+  return parseInfoSections(raw)
+    .items.slice(0, MAX_INFO_SECTIONS)
+    .map((section) => ({
+      title: section.title,
+      description: section.description,
+      links: (section.links ?? []).map((link) => ({
+        label: link.label,
+        href: link.href ?? "",
+      })),
+    }));
 }
 
 export function toNutritionDrafts(raw: unknown): NutritionRowDraft[] {
@@ -64,7 +69,9 @@ export function cleanInfoSections(drafts: InfoSectionDraft[]) {
         ...(links.length > 0 ? { links } : {}),
       };
     })
-    .filter((section) => section.title || section.description || section.links);
+    .filter((section) => section.title || section.description || section.links)
+    // Cap at 5 — matches field1–field5 columns on store_products
+    .slice(0, MAX_INFO_SECTIONS);
 }
 
 export function cleanNutrition(drafts: NutritionRowDraft[]) {
@@ -149,6 +156,7 @@ export function InfoSectionsEditor({
   disabled?: boolean;
 }) {
   const sections = value ?? [];
+  const atLimit = sections.length >= MAX_INFO_SECTIONS;
 
   const updateSection = (index: number, patch: Partial<InfoSectionDraft>) => {
     onChange(sections.map((s, i) => (i === index ? { ...s, ...patch } : s)));
@@ -165,8 +173,8 @@ export function InfoSectionsEditor({
     <div className="space-y-3">
       {sections.length === 0 && (
         <p className="text-sm text-gray-500">
-          No info sections yet. Add blocks like &quot;Usage&quot;, &quot;Storage&quot; or
-          &quot;Goes well with&quot;.
+          No info sections yet. Add up to {MAX_INFO_SECTIONS} blocks like
+          &quot;Usage&quot;, &quot;Storage&quot; or &quot;Goes well with&quot;.
         </p>
       )}
 
@@ -175,15 +183,26 @@ export function InfoSectionsEditor({
           <div className="flex items-start gap-2">
             <div className="flex-1">
               <label className="block mb-1 text-sm font-medium">
-                Title <span className="text-red-500">*</span>
+                Field label <span className="text-red-500">*</span>
+                <span className="ml-2 text-xs font-normal text-gray-500">
+                  max {MAX_INFO_TITLE} characters
+                </span>
               </label>
               <input
                 value={section.title}
-                onChange={(e) => updateSection(index, { title: e.target.value })}
+                onChange={(e) =>
+                  updateSection(index, {
+                    title: e.target.value.slice(0, MAX_INFO_TITLE),
+                  })
+                }
                 disabled={disabled}
+                maxLength={MAX_INFO_TITLE}
                 placeholder="e.g. Usage"
                 className={inputClass}
               />
+              <p className="mt-1 text-xs text-gray-500 text-right">
+                {section.title.length}/{MAX_INFO_TITLE}
+              </p>
             </div>
             <div className="pt-7">
               <RowButtons
@@ -198,14 +217,27 @@ export function InfoSectionsEditor({
           </div>
 
           <div>
-            <label className="block mb-1 text-sm font-medium">Description</label>
+            <label className="block mb-1 text-sm font-medium">
+              Field value
+              <span className="ml-2 text-xs font-normal text-gray-500">
+                max {MAX_INFO_DESCRIPTION} characters
+              </span>
+            </label>
             <textarea
               value={section.description}
-              onChange={(e) => updateSection(index, { description: e.target.value })}
+              onChange={(e) =>
+                updateSection(index, {
+                  description: e.target.value.slice(0, MAX_INFO_DESCRIPTION),
+                })
+              }
               disabled={disabled}
+              maxLength={MAX_INFO_DESCRIPTION}
               rows={3}
               className={inputClass}
             />
+            <p className="mt-1 text-xs text-gray-500 text-right">
+              {section.description.length}/{MAX_INFO_DESCRIPTION}
+            </p>
           </div>
 
           <div>
@@ -265,14 +297,20 @@ export function InfoSectionsEditor({
         </div>
       ))}
 
-      {!disabled && (
+      {!disabled && !atLimit && (
         <button
           type="button"
           onClick={() => onChange([...sections, { title: "", description: "", links: [] }])}
           className="px-3 py-2 border rounded text-sm flex items-center gap-2 hover:bg-gray-50"
         >
-          <PlusCircle size={16} /> Add info section
+          <PlusCircle size={16} /> Add additional product information
         </button>
+      )}
+
+      {!disabled && atLimit && (
+        <p className="text-sm text-gray-500">
+          Maximum of {MAX_INFO_SECTIONS} info sections (field1–field5).
+        </p>
       )}
     </div>
   );

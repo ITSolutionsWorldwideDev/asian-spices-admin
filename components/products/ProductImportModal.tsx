@@ -154,9 +154,10 @@ export default function ProductImportModal({
             </p>
 
             <p className="text-sm text-gray-600 mb-3">
-              &quot;Info Sections&quot; and &quot;Nutrition&quot; are optional JSON
-              columns (see the sample rows). Leave them empty to keep the current
-              values — invalid JSON is ignored, not imported.
+              Info sections use five pairs of columns: &quot;Field 1 Label&quot; /
+              &quot;Field 1 Value&quot; … &quot;Field 5 Label&quot; / &quot;Field 5
+              Value&quot;. Leave them empty to keep current values. Nutrition is
+              still an optional JSON column.
             </p>
 
             <label className="block border border-dashed bg-gray-100 text-black p-6 text-center cursor-pointer">

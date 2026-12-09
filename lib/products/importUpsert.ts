@@ -4,6 +4,13 @@ import { normalizeProductCode } from "@/lib/products/uniqueCodes";
 import { excelWeight } from "@/lib/products/excelRow";
 import { productSlug } from "@/lib/utils/slugify";
 import {
+  infoFieldHeaders,
+  fieldsToInfoSections,
+} from "@/lib/products/productContent";
+import {
+  MAX_INFO_DESCRIPTION,
+  MAX_INFO_SECTIONS,
+  MAX_INFO_TITLE,
   parseInfoSections,
   parseNutrition,
   type ProductInfoSection,
@@ -12,7 +19,7 @@ import {
 
 export type ImportAction = "create" | "update" | "skip";
 
-/** Excel column names for the JSON content columns */
+/** Legacy single JSON column — still accepted if the new Field N columns are empty */
 export const INFO_SECTIONS_HEADER = "Info Sections";
 export const NUTRITION_HEADER = "Nutrition";
 
@@ -59,7 +66,7 @@ export type ResolvedImportValues = {
   b2bPrices: Array<{ min_quantity: number; price: number }> | null;
   b2bPricesProvided: boolean;
   infoSections: ProductInfoSection[];
-  /** false when the cell is missing, empty, or not valid JSON — then the DB value is kept */
+  /** false when no Field N / Info Sections cells were filled — then the DB value is kept */
   infoSectionsProvided: boolean;
   nutrition: ProductNutritionRow[];
   nutritionProvided: boolean;
@@ -138,6 +145,55 @@ function readContentCell<T>(
   return { items, provided: true };
 }
 
+/**
+ * Read Field 1 Label / Field 1 Value … Field 5 Label / Field 5 Value.
+ * Any filled cell means the block is provided (empty slots clear that field on save).
+ */
+function readInfoFieldColumns(
+  row: Record<string, unknown>,
+  warnings: string[],
+): { items: ProductInfoSection[]; provided: boolean } {
+  let anyFilled = false;
+  const fieldRow: Record<string, unknown> = {};
+
+  for (let i = 1; i <= MAX_INFO_SECTIONS; i++) {
+    const { label, value } = infoFieldHeaders(i);
+    const labelRaw = row[label];
+    const valueRaw = row[value];
+    if (!cellIsEmpty(labelRaw) || !cellIsEmpty(valueRaw)) anyFilled = true;
+    const labelText = cellIsEmpty(labelRaw) ? null : normText(labelRaw);
+    const valueText = cellIsEmpty(valueRaw) ? null : normText(valueRaw);
+
+    if (labelText && labelText.length > MAX_INFO_TITLE) {
+      warnings.push(
+        `${label}: truncated to ${MAX_INFO_TITLE} characters`,
+      );
+    }
+    if (valueText && valueText.length > MAX_INFO_DESCRIPTION) {
+      warnings.push(
+        `${value}: truncated to ${MAX_INFO_DESCRIPTION} characters`,
+      );
+    }
+
+    fieldRow[`field${i}_label`] = labelText
+      ? labelText.slice(0, MAX_INFO_TITLE)
+      : null;
+    fieldRow[`field${i}_value`] = valueText
+      ? valueText.slice(0, MAX_INFO_DESCRIPTION)
+      : null;
+
+    // Value without a label cannot be saved (title is required)
+    if (cellIsEmpty(labelRaw) && !cellIsEmpty(valueRaw)) {
+      warnings.push(
+        `${label}: value was filled but label is empty — that slot was skipped`,
+      );
+    }
+  }
+
+  if (!anyFilled) return { items: [], provided: false };
+  return { items: fieldsToInfoSections(fieldRow), provided: true };
+}
+
 function b2bKey(
   tiers: Array<{ min_quantity: number; price: number }> | null | undefined,
 ): string {
@@ -169,12 +225,19 @@ export function resolveImportValues(
     b2bRaw !== undefined && b2bRaw !== null && String(b2bRaw).trim() !== "";
 
   const warnings: string[] = [];
-  const infoSections = readContentCell(
+
+  // Prefer the 5 Field Label/Value columns; fall back to legacy JSON "Info Sections"
+  const fromFields = readInfoFieldColumns(row, warnings);
+  const fromJson = readContentCell(
     row[INFO_SECTIONS_HEADER],
     INFO_SECTIONS_HEADER,
     parseInfoSections,
     warnings,
   );
+  const infoSections = fromFields.provided
+    ? fromFields
+    : fromJson;
+
   const nutrition = readContentCell(
     row[NUTRITION_HEADER],
     NUTRITION_HEADER,
@@ -297,7 +360,7 @@ export function getProductChanges(
     next.infoSectionsProvided &&
     JSON.stringify(existing.info_sections ?? []) !== JSON.stringify(next.infoSections)
   ) {
-    changes.push(INFO_SECTIONS_HEADER);
+    changes.push("Info Sections (Field 1–5)");
   }
   if (
     next.nutritionProvided &&

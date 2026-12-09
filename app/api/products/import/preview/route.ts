@@ -21,7 +21,8 @@ import {
   type ExistingProduct,
   type ImportAction,
 } from "@/lib/products/importUpsert";
-import { parseInfoSections, parseNutrition } from "@/lib/validations/productContent";
+import { resolveInfoSections } from "@/lib/products/productContent";
+import { parseNutrition } from "@/lib/validations/productContent";
 
 const REQUIRED_HEADERS = [
   "Name",
@@ -85,6 +86,11 @@ export async function POST(req: NextRequest) {
         p.discount_value,
         p.status,
         p.country_of_origin,
+        p.field1_label, p.field1_value,
+        p.field2_label, p.field2_value,
+        p.field3_label, p.field3_value,
+        p.field4_label, p.field4_value,
+        p.field5_label, p.field5_value,
         -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
         to_jsonb(p) -> 'info_sections' AS info_sections,
         to_jsonb(p) -> 'nutrition' AS nutrition,
@@ -130,7 +136,10 @@ export async function POST(req: NextRequest) {
       if (!Array.isArray(product.b2b_prices)) {
         product.b2b_prices = [];
       }
-      product.info_sections = parseInfoSections(product.info_sections).items;
+      product.info_sections = resolveInfoSections(
+        product.info_sections,
+        product as unknown as Record<string, unknown>,
+      );
       product.nutrition = parseNutrition(product.nutrition).items;
     }
 

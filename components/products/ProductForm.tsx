@@ -1103,9 +1103,10 @@ export default function ProductFormComponent({
             >
               <div className="p-4 space-y-6">
                 <div>
-                  <h5 className="font-medium mb-1">Info Sections</h5>
+                  <h5 className="font-medium mb-1">Additional product information</h5>
                   <p className="text-sm text-gray-500 mb-3">
-                    Extra blocks shown under the description on the product page.
+                    Extra blocks shown under the description on the product page
+                    (max 5 — stored as field1–field5 label/value).
                   </p>
                   <InfoSectionsEditor
                     value={infoSections}

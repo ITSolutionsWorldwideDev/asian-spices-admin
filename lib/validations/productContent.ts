@@ -3,7 +3,12 @@
 
 import { z } from "zod";
 
-const MAX_INFO_SECTIONS = 30;
+// Matches store_products.field1_label/value … field5_label/value (5 fixed slots)
+export const MAX_INFO_SECTIONS = 5;
+/** Field label / section title — keep within ~30–60 chars; hard max is 60 */
+export const MAX_INFO_TITLE = 60;
+/** Field value / section description */
+export const MAX_INFO_DESCRIPTION = 300;
 const MAX_LINKS_PER_SECTION = 20;
 const MAX_NUTRITION_ROWS = 50;
 
@@ -34,8 +39,8 @@ export const infoLinkSchema = z.object({
 });
 
 export const infoSectionSchema = z.object({
-  title: textField(200, "Section title is required"),
-  description: textField(5000),
+  title: textField(MAX_INFO_TITLE, "Section title is required"),
+  description: textField(MAX_INFO_DESCRIPTION),
   links: z.preprocess(
     (value) => (value === null ? undefined : value),
     z

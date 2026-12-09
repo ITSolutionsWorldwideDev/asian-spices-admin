@@ -4,7 +4,14 @@ import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { pool } from "@/core/db";
-import { parseInfoSections, parseNutrition } from "@/lib/validations/productContent";
+import {
+  infoFieldHeaders,
+  resolveInfoSections,
+} from "@/lib/products/productContent";
+import {
+  MAX_INFO_SECTIONS,
+  parseNutrition,
+} from "@/lib/validations/productContent";
 
 type ExportRow = {
   name: string;
@@ -27,6 +34,16 @@ type ExportRow = {
   b2b_prices: unknown;
   info_sections: unknown;
   nutrition: unknown;
+  field1_label: string | null;
+  field1_value: string | null;
+  field2_label: string | null;
+  field2_value: string | null;
+  field3_label: string | null;
+  field3_value: string | null;
+  field4_label: string | null;
+  field4_value: string | null;
+  field5_label: string | null;
+  field5_value: string | null;
 };
 
 export async function GET() {
@@ -50,6 +67,11 @@ export async function GET() {
       p.discount_type,
       p.discount_value,
       p.status,
+      p.field1_label, p.field1_value,
+      p.field2_label, p.field2_value,
+      p.field3_label, p.field3_value,
+      p.field4_label, p.field4_value,
+      p.field5_label, p.field5_value,
       -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
       to_jsonb(p) -> 'info_sections' AS info_sections,
       to_jsonb(p) -> 'nutrition' AS nutrition,
@@ -84,6 +106,12 @@ export async function GET() {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Products");
 
+  const infoHeaders: string[] = [];
+  for (let i = 1; i <= MAX_INFO_SECTIONS; i++) {
+    const { label, value } = infoFieldHeaders(i);
+    infoHeaders.push(label, value);
+  }
+
   const headers = [
     "Name",
     "Slug",
@@ -103,15 +131,16 @@ export async function GET() {
     "Status",
     "Images",
     "B2B Prices",
-    "Info Sections",
+    ...infoHeaders,
     "Nutrition",
   ];
 
   sheet.columns = headers.map((header) => ({
     header,
-    width: header === "Description" || header === "Health Benefits" || header === "Images"
-      ? 40
-      : 22,
+    width:
+      header === "Description" || header === "Health Benefits" || header === "Images"
+        ? 40
+        : 22,
   }));
 
   sheet.views = [{ state: "frozen", ySplit: 1 }];
@@ -129,8 +158,15 @@ export async function GET() {
       Array.isArray(row.b2b_prices) && row.b2b_prices.length > 0
         ? JSON.stringify(row.b2b_prices)
         : "";
-    const infoSections = parseInfoSections(row.info_sections).items;
+    const infoSections = resolveInfoSections(row.info_sections, row);
     const nutrition = parseNutrition(row.nutrition).items;
+
+    // Always export as 5 plain label/value pairs (not one JSON cell)
+    const infoCells: string[] = [];
+    for (let i = 0; i < MAX_INFO_SECTIONS; i++) {
+      const section = infoSections[i];
+      infoCells.push(section?.title ?? "", section?.description ?? "");
+    }
 
     sheet.addRow([
       row.name ?? "",
@@ -151,7 +187,7 @@ export async function GET() {
       row.status ? "Active" : "Inactive",
       row.images ?? "",
       b2b,
-      infoSections.length > 0 ? JSON.stringify(infoSections) : "",
+      ...infoCells,
       nutrition.length > 0 ? JSON.stringify(nutrition) : "",
     ]);
   }
