@@ -297,18 +297,41 @@ export default function ProductFormComponent({
   // ------------------ Fetch Data ------------------
 
   useEffect(() => {
-    fetch("/api/category")
-      .then((r) => r.json())
-      .then((d) => setCategories(d.items || []));
-    fetch("/api/subcategory")
+    fetch("/api/category?active=true")
       .then((r) => r.json())
       .then((d) => {
-        setSubcategories(d.items || []);
+        const items: Category[] = d.items || [];
+        setCategories((prev) => {
+          const extras = prev.filter(
+            (p) => !items.some((i) => String(i.id) === String(p.id)),
+          );
+          return [...items, ...extras];
+        });
+      });
+    fetch("/api/subcategory?active=true")
+      .then((r) => r.json())
+      .then((d) => {
+        const items: Subcategory[] = d.items || [];
+        setSubcategories((prev) => {
+          const extras = prev.filter(
+            (p) => !items.some((i) => String(i.id) === String(p.id)),
+          );
+          return [...items, ...extras];
+        });
         setSubcategoriesLoaded(true);
       });
-    fetch("/api/brand")
+    fetch("/api/brand?active=true")
       .then((r) => r.json())
-      .then((d) => setBrands(d.items || []));
+      .then((d) => {
+        const items: Brand[] = d.items || [];
+        setBrands((prev) => {
+          const extras = prev.filter(
+            (p) =>
+              !items.some((i) => String(i.brand_id) === String(p.brand_id)),
+          );
+          return [...items, ...extras];
+        });
+      });
     fetch("/api/countries?shippable=true")
       .then((r) => r.json())
       .then(setCountries);
@@ -778,6 +801,59 @@ export default function ProductFormComponent({
         setValue("category_id", data.category_id || null);
         setValue("subcategory_id", data.subcategory_id || null);
         setValue("brand_id", data.brand_id || null);
+
+        // Keep currently assigned inactive catalog items visible when editing
+        if (data.category_id) {
+          try {
+            const item = await fetch(
+              `/api/category?id=${data.category_id}`,
+            ).then((r) => r.json());
+            if (item?.id) {
+              setCategories((current) =>
+                current.some((c) => String(c.id) === String(item.id))
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        if (data.subcategory_id) {
+          try {
+            const item = await fetch(
+              `/api/subcategory?id=${data.subcategory_id}`,
+            ).then((r) => r.json());
+            if (item?.id) {
+              setSubcategories((current) =>
+                current.some((s) => String(s.id) === String(item.id))
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        if (data.brand_id) {
+          try {
+            const item = await fetch(`/api/brand?id=${data.brand_id}`).then(
+              (r) => r.json(),
+            );
+            if (item?.brand_id) {
+              setBrands((current) =>
+                current.some(
+                  (b) => String(b.brand_id) === String(item.brand_id),
+                )
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+
         setValue("discount_type", data.discount_type || null);
         setValue("discount_value", data.discount_value || null);
         setValue("description", data.description || "");

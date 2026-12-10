@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
   const limit = Number(searchParams.get("limit") || 1000);
   const search = searchParams.get("search");
   const sort = searchParams.get("sort");
+  const activeOnly = searchParams.get("active") === "true";
 
   const offset = (page - 1) * limit;
 
@@ -56,9 +57,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(result.rows[0]);
     }
 
-    /* -------- List categories -------- */
+    /* -------- List brands -------- */
     const where: string[] = [];
     const values: any[] = [];
+
+    if (activeOnly) {
+      where.push(`status = true`);
+    }
 
     if (search) {
       values.push(`%${search.toLowerCase()}%`);
@@ -72,6 +77,7 @@ export async function GET(req: NextRequest) {
     if (sort === "nameDesc") orderBy = "name DESC";
     if (sort === "dateAsc") orderBy = "created_at ASC";
 
+    const filterValues = [...values];
     values.push(limit, offset);
 
     const dataQuery = `
@@ -104,7 +110,7 @@ export async function GET(req: NextRequest) {
 
     const [dataRes, countRes] = await Promise.all([
       pool.query(dataQuery, values),
-      pool.query(countQuery, values.slice(0, where.length ? 1 : 0)),
+      pool.query(countQuery, filterValues),
     ]);
 
     return NextResponse.json({

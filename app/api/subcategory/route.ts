@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
+  const activeOnly = searchParams.get("active") === "true";
 
   try {
     if (id) {
@@ -53,12 +54,18 @@ export async function GET(req: NextRequest) {
     }
 
     const res = await pool.query(
-      ` SELECT s.*, c.name AS category
-        FROM store_subcategories s
-        JOIN store_categories c ON c.id = s.category_id
-        ORDER BY s.created_at DESC`,
-        []
-      );
+      activeOnly
+        ? `SELECT s.*, c.name AS category
+           FROM store_subcategories s
+           JOIN store_categories c ON c.id = s.category_id
+           WHERE s.status = 1 AND c.status = 1
+           ORDER BY s.created_at DESC`
+        : `SELECT s.*, c.name AS category
+           FROM store_subcategories s
+           JOIN store_categories c ON c.id = s.category_id
+           ORDER BY s.created_at DESC`,
+      [],
+    );
 
     // const res = await pool.query(
     //   ` SELECT s.*, c.name AS category
