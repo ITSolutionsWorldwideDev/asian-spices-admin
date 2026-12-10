@@ -19,6 +19,7 @@ import { normalizeExcelRow } from "@/lib/products/excelRow";
 import {
   decideImportAction,
   findExistingProduct,
+  getImportDiscountFieldErrors,
   productIdentityKey,
   resolveImportValues,
   type ExistingProduct,
@@ -157,6 +158,18 @@ export async function POST(req: NextRequest) {
         }
 
         const row = normalizeExcelRow(r.data ?? {});
+        const discountErrors = getImportDiscountFieldErrors(row);
+        if (Object.keys(discountErrors).length > 0) {
+          errors.push({
+            row: r.row,
+            error: Object.entries(discountErrors)
+              .map(([field, message]) => `${field}: ${message}`)
+              .join("; "),
+          });
+          skipped++;
+          continue;
+        }
+
         const { existing, conflict } = findExistingProduct(row, byIdentity);
 
         if (conflict) {

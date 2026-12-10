@@ -45872,7 +45872,8 @@ ul.ant-pagination.ant-table-pagination li button.ant-pagination-item-link {
 .css-b62m3t-container .css-13cymwt-control {
   border-color: #dbe0e6;
   color: #5b6670;
-  height: 40px;
+  min-height: 40px;
+  height: auto;
   justify-content: center;
   align-items: center;
   display: flex;
@@ -45881,7 +45882,8 @@ ul.ant-pagination.ant-table-pagination li button.ant-pagination-item-link {
 .css-b62m3t-container .css-t3ipsp-control {
   border-color: #dbe0e6;
   box-shadow: none;
-  height: 40px;
+  min-height: 40px;
+  height: auto;
 }
 
 .css-b62m3t-container .css-t3ipsp-control:hover {

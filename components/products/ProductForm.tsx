@@ -1236,6 +1236,7 @@ export default function ProductFormComponent({
                         { value: "fixed", label: "Fixed Amount" },
                       ]}
                       isDisabled={isView}
+                      isClearable
                     />
                   </div>
 
@@ -1246,10 +1247,14 @@ export default function ProductFormComponent({
                     <input
                       type="number"
                       {...register("discount_value", { valueAsNumber: true })}
-                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
-                      placeholder="0.00"
+                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400"
+                      placeholder={
+                        discountType
+                          ? "0.00"
+                          : "Select discount type first"
+                      }
                       min={0}
-                      disabled={isView}
+                      disabled={isView || !discountType}
                     />
                   </div>
 

@@ -95,6 +95,59 @@ function normNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Map spreadsheet discount type labels to the values the product form uses. */
+export function normalizeImportDiscountType(
+  value: unknown,
+): "percentage" | "fixed" | null {
+  const raw = normNullable(value);
+  if (!raw) return null;
+  const t = raw.toLowerCase();
+  if (t === "percentage" || t === "percent" || t === "%") return "percentage";
+  if (t === "fixed" || t === "flat" || t === "fixed amount") return "fixed";
+  return null;
+}
+
+/**
+ * Same pairing rules as the product form:
+ * - Discount Value requires Discount Type
+ * - Discount Type requires Discount Value
+ */
+export function getImportDiscountFieldErrors(
+  row: Record<string, unknown>,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const typeRaw = normNullable(row["Discount Type"]);
+  const type = normalizeImportDiscountType(typeRaw);
+  const value = normNumber(row["Discount Value"]);
+  const hasTypeCell = Boolean(typeRaw);
+  const hasValue = value != null;
+
+  if (hasValue && !hasTypeCell) {
+    errors["Discount Type"] = "required when Discount Value is set";
+  }
+
+  if (hasTypeCell && !type) {
+    errors["Discount Type"] = "must be percentage or fixed";
+  }
+
+  if (hasTypeCell && type && !hasValue) {
+    errors["Discount Value"] = "required when Discount Type is set";
+  }
+
+  if (type === "percentage" && value != null && value > 100) {
+    errors["Discount Value"] = "percentage cannot exceed 100";
+  }
+
+  if (type === "fixed" && value != null) {
+    const base = Number(row["Base Price"]);
+    if (Number.isFinite(base) && base > 0 && value > base) {
+      errors["Discount Value"] = "cannot exceed Base Price";
+    }
+  }
+
+  return errors;
+}
+
 function parseB2bPrices(
   raw: unknown,
 ): Array<{ min_quantity: number; price: number }> | null {
@@ -262,7 +315,7 @@ export function resolveImportValues(
     basePrice: Number(row["Base Price"]),
     weight,
     quantity,
-    discountType: normNullable(row["Discount Type"]),
+    discountType: normalizeImportDiscountType(row["Discount Type"]),
     discountValue: normNumber(row["Discount Value"]),
     status: normText(row.Status) === "Inactive" ? 0 : 1,
     b2bPrices: b2bPricesProvided ? parseB2bPrices(b2bRaw) : null,

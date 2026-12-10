@@ -15,6 +15,7 @@ import { excelWeight, normalizeExcelRow } from "@/lib/products/excelRow";
 import {
   decideImportAction,
   findExistingProduct,
+  getImportDiscountFieldErrors,
   getProductChanges,
   productIdentityKey,
   resolveImportValues,
@@ -232,6 +233,8 @@ export async function POST(req: NextRequest) {
           fieldErrors["B2B Prices"] = "invalid JSON";
         }
       }
+
+      Object.assign(fieldErrors, getImportDiscountFieldErrors(row));
 
       let action: ImportAction | "error" = "error";
       let changes: string[] = [];
