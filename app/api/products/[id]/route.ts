@@ -12,6 +12,14 @@ import {
   allocateUniqueProductSlug,
   resolveBrandNameForSlug,
 } from "@/lib/products/product-slug";
+import {
+  parseNutrition,
+  validateProductContent,
+} from "@/lib/validations/productContent";
+import {
+  resolveInfoSections,
+  saveProductContent,
+} from "@/lib/products/productContent";
 
 const DEFAULT_STORE_ID = "afef3fd5-c31a-440a-ae56-99eca0b24359";
 
@@ -36,8 +44,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     [id]
   );
 
+  const row = product.rows[0];
   return NextResponse.json({
-    ...product.rows[0],
+    ...row,
+    // Prefer info_sections JSON (keeps links); fall back to field1–field5 label/value
+    info_sections: resolveInfoSections(row.info_sections, row),
+    nutrition: parseNutrition(row.nutrition).items,
     prices: prices.rows,
     images: images.rows,
     country_ids,
@@ -56,6 +68,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const body = await req.json();
     const sku = normalizeProductCode(body.sku);
     const itemCode = normalizeProductCode(body.item_code);
+
+    const content = validateProductContent(body);
+    if (!content.ok) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ error: content.error }, { status: 400 });
+    }
 
     if (!sku || !itemCode) {
       await client.query("ROLLBACK");
@@ -125,6 +143,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         id,
       ]
     );
+
+    await saveProductContent(client, id, content.value);
 
     // Sync multi-countries
     await client.query(`DELETE FROM store_product_countries WHERE product_id = $1`, [id]);

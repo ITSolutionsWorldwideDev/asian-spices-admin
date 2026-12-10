@@ -14,6 +14,8 @@ type ImportPreviewRow = {
   changes?: string[];
   fieldErrors: Record<string, string>;
   errors: string[];
+  /** Non-blocking notes, e.g. invalid Info Sections JSON that was ignored */
+  warnings?: string[];
 };
 
 type ImportPreviewResponse = {
@@ -151,6 +153,13 @@ export default function ProductImportModal({
               rows are inserted.
             </p>
 
+            <p className="text-sm text-gray-600 mb-3">
+              Info sections use five pairs of columns: &quot;Field 1 Label&quot; /
+              &quot;Field 1 Value&quot; … &quot;Field 5 Label&quot; / &quot;Field 5
+              Value&quot;. Leave them empty to keep current values. Nutrition is
+              still an optional JSON column.
+            </p>
+
             <label className="block border border-dashed bg-gray-100 text-black p-6 text-center cursor-pointer">
               <Upload className="mx-auto mb-2" />
               {file ? file.name : "Click to select Excel file"}
@@ -223,7 +232,7 @@ export default function ProductImportModal({
                     <th className="text-left">Weight</th>
                     <th className="text-left">Action</th>
                     <th className="text-left">Changes</th>
-                    <th className="text-left">Errors</th>
+                    <th className="text-left">Errors / Warnings</th>
                   </tr>
                 </thead>
 
@@ -253,6 +262,11 @@ export default function ProductImportModal({
                               </div>
                             ),
                           )}
+                          {(r.warnings ?? []).map((warning) => (
+                            <div key={warning} className="text-amber-600">
+                              {warning}
+                            </div>
+                          ))}
                         </td>
                       </tr>
                     );

@@ -19,10 +19,14 @@ import { normalizeExcelRow } from "@/lib/products/excelRow";
 import {
   decideImportAction,
   findExistingProduct,
+  getImportDiscountFieldErrors,
   productIdentityKey,
   resolveImportValues,
   type ExistingProduct,
 } from "@/lib/products/importUpsert";
+import { resolveInfoSections } from "@/lib/products/productContent";
+import { parseNutrition } from "@/lib/validations/productContent";
+import { saveProductContent } from "@/lib/products/productContent";
 
 type ImportRow = {
   row: number;
@@ -83,6 +87,14 @@ export async function POST(req: NextRequest) {
         p.discount_value,
         p.status,
         p.country_of_origin,
+        p.field1_label, p.field1_value,
+        p.field2_label, p.field2_value,
+        p.field3_label, p.field3_value,
+        p.field4_label, p.field4_value,
+        p.field5_label, p.field5_value,
+        -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
+        to_jsonb(p) -> 'info_sections' AS info_sections,
+        to_jsonb(p) -> 'nutrition' AS nutrition,
         c.name AS category,
         sc.name AS subcategory,
         b.name AS brand,
@@ -113,6 +125,11 @@ export async function POST(req: NextRequest) {
 
     for (const product of existingRes.rows) {
       if (!Array.isArray(product.b2b_prices)) product.b2b_prices = [];
+      product.info_sections = resolveInfoSections(
+        product.info_sections,
+        product as unknown as Record<string, unknown>,
+      );
+      product.nutrition = parseNutrition(product.nutrition).items;
       const skuKey = normalizeProductCode(product.sku).toLowerCase();
       const itemKey = normalizeProductCode(product.item_code).toLowerCase();
       if (skuKey) bySku.set(skuKey, product);
@@ -141,6 +158,18 @@ export async function POST(req: NextRequest) {
         }
 
         const row = normalizeExcelRow(r.data ?? {});
+        const discountErrors = getImportDiscountFieldErrors(row);
+        if (Object.keys(discountErrors).length > 0) {
+          errors.push({
+            row: r.row,
+            error: Object.entries(discountErrors)
+              .map(([field, message]) => `${field}: ${message}`)
+              .join("; "),
+          });
+          skipped++;
+          continue;
+        }
+
         const { existing, conflict } = findExistingProduct(row, byIdentity);
 
         if (conflict) {
@@ -261,6 +290,12 @@ export async function POST(req: NextRequest) {
               ],
             );
 
+            // Only overwrite when the sheet had a usable value for that column
+            await saveProductContent(client, existing.id, {
+              infoSections: values.infoSectionsProvided ? values.infoSections : undefined,
+              nutrition: values.nutritionProvided ? values.nutrition : undefined,
+            });
+
             if (values.b2bPricesProvided) {
               await client.query(
                 `DELETE FROM store_product_prices
@@ -309,6 +344,12 @@ export async function POST(req: NextRequest) {
                 b2b_prices: values.b2bPricesProvided
                   ? values.b2bPrices
                   : existing.b2b_prices,
+                info_sections: values.infoSectionsProvided
+                  ? values.infoSections
+                  : existing.info_sections,
+                nutrition: values.nutritionProvided
+                  ? values.nutrition
+                  : existing.nutrition,
               },
             };
             bySku.set(values.sku.toLowerCase(), updatedProduct);
@@ -364,6 +405,12 @@ export async function POST(req: NextRequest) {
 
             const productId = productRes.rows[0].id;
 
+            // New products: missing / bad cells stay at the column default ([])
+            await saveProductContent(client, productId, {
+              infoSections: values.infoSectionsProvided ? values.infoSections : undefined,
+              nutrition: values.nutritionProvided ? values.nutrition : undefined,
+            });
+
             await client.query(
               `
               INSERT INTO store_product_countries (product_id, country_id)
@@ -408,6 +455,8 @@ export async function POST(req: NextRequest) {
               subcategory: values.subcategory,
               brand: values.brand,
               b2b_prices: values.b2bPrices,
+              info_sections: values.infoSections,
+              nutrition: values.nutrition,
             };
             bySku.set(values.sku.toLowerCase(), created);
             byItemCode.set(values.itemCode.toLowerCase(), created);

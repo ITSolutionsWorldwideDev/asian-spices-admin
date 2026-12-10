@@ -15,12 +15,15 @@ import { excelWeight, normalizeExcelRow } from "@/lib/products/excelRow";
 import {
   decideImportAction,
   findExistingProduct,
+  getImportDiscountFieldErrors,
   getProductChanges,
   productIdentityKey,
   resolveImportValues,
   type ExistingProduct,
   type ImportAction,
 } from "@/lib/products/importUpsert";
+import { resolveInfoSections } from "@/lib/products/productContent";
+import { parseNutrition } from "@/lib/validations/productContent";
 
 const REQUIRED_HEADERS = [
   "Name",
@@ -84,6 +87,14 @@ export async function POST(req: NextRequest) {
         p.discount_value,
         p.status,
         p.country_of_origin,
+        p.field1_label, p.field1_value,
+        p.field2_label, p.field2_value,
+        p.field3_label, p.field3_value,
+        p.field4_label, p.field4_value,
+        p.field5_label, p.field5_value,
+        -- to_jsonb(p) -> 'col' gives NULL (not an error) if the column is not migrated yet
+        to_jsonb(p) -> 'info_sections' AS info_sections,
+        to_jsonb(p) -> 'nutrition' AS nutrition,
         c.name AS category,
         sc.name AS subcategory,
         b.name AS brand,
@@ -126,6 +137,11 @@ export async function POST(req: NextRequest) {
       if (!Array.isArray(product.b2b_prices)) {
         product.b2b_prices = [];
       }
+      product.info_sections = resolveInfoSections(
+        product.info_sections,
+        product as unknown as Record<string, unknown>,
+      );
+      product.nutrition = parseNutrition(product.nutrition).items;
     }
 
     const maxSkuSeq = await getMaxNumericSkuSequence(client);
@@ -141,6 +157,7 @@ export async function POST(req: NextRequest) {
       changes: string[];
       fieldErrors: Record<string, string>;
       errors: string[];
+      warnings: string[];
     }> = [];
 
     const skusSeenInFile = new Set<string>();
@@ -202,11 +219,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (
-        row.Status &&
-        !["Active", "Inactive"].includes(String(row.Status).trim())
-      ) {
-        fieldErrors.Status = "must be Active or Inactive";
+      if (row.Status) {
+        const status = String(row.Status).trim().toLowerCase();
+        if (!["active", "inactive"].includes(status)) {
+          fieldErrors.Status = "must be Active or Inactive";
+        }
       }
 
       if (row["B2B Prices"]) {
@@ -217,8 +234,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      Object.assign(fieldErrors, getImportDiscountFieldErrors(row));
+
       let action: ImportAction | "error" = "error";
       let changes: string[] = [];
+      let warnings: string[] = [];
 
       if (Object.keys(fieldErrors).length === 0) {
         let sku = providedSku;
@@ -276,6 +296,7 @@ export async function POST(req: NextRequest) {
           row["Item Code"] = itemCode;
 
           const values = resolveImportValues(row, { sku, itemCode });
+          warnings = values.warnings;
           action = decideImportAction(existing, values);
           if (existing && action === "update") {
             changes = getProductChanges(existing, values);
@@ -295,6 +316,7 @@ export async function POST(req: NextRequest) {
         changes,
         fieldErrors,
         errors,
+        warnings,
       });
     }
 

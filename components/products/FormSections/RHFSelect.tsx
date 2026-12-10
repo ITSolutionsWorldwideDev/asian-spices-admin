@@ -1,6 +1,6 @@
 // RHFSelect.tsx
 
-import Select from "react-select";
+import Select, { StylesConfig } from "react-select";
 import { Controller } from "react-hook-form";
 
 type Option = {
@@ -25,8 +25,33 @@ export default function RHFSelect({
   isMulti = false,
   isDisabled = false,
   isClearable = false,
-  placeholder = '',
+  placeholder = "",
 }: Props) {
+  const styles: StylesConfig<Option, boolean> = {
+    control: (base) => ({
+      ...base,
+      minHeight: 40,
+      height: "auto",
+      alignItems: isMulti ? "flex-start" : "center",
+    }),
+    valueContainer: (base) => ({
+      ...base,
+      flexWrap: "wrap",
+      overflow: "visible",
+      paddingTop: isMulti ? 6 : base.paddingTop,
+      paddingBottom: isMulti ? 6 : base.paddingBottom,
+    }),
+    multiValue: (base) => ({
+      ...base,
+      margin: 2,
+    }),
+    indicatorsContainer: (base) => ({
+      ...base,
+      alignSelf: isMulti ? "flex-start" : "stretch",
+      paddingTop: isMulti ? 6 : 0,
+    }),
+  };
+
   return (
     <Controller
       name={name}
@@ -47,6 +72,7 @@ export default function RHFSelect({
             isDisabled={isDisabled}
             isClearable={isClearable}
             placeholder={placeholder || "Select..."}
+            styles={styles}
             onChange={(val: any) => {
               if (isMulti) {
                 field.onChange(val?.map((v: any) => v.value) || []);

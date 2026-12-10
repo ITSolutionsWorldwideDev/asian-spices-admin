@@ -24,6 +24,16 @@ import LoaderOverlay from "@/components/layout/loader-overlay";
 import RHFSelect from "./FormSections/RHFSelect";
 import FeaturedImageUpload from "@/components/media/FeaturedImageUpload";
 import { productSlug, slugify } from "@/lib/utils/slugify";
+import {
+  InfoSectionsEditor,
+  NutritionEditor,
+  cleanInfoSections,
+  cleanNutrition,
+  toInfoSectionDrafts,
+  toNutritionDrafts,
+  type InfoSectionDraft,
+  type NutritionRowDraft,
+} from "./ProductContentEditor";
 
 // const MemoTextEditor = memo(TextEditorNew);
 
@@ -158,11 +168,14 @@ export default function ProductFormComponent({
   const [saving, setSaving] = useState(false);
 
   const [b2bPrices, setB2bPrices] = useState<TierPrice[]>([]);
+  // Product page info blocks + nutrition table (saved as JSONB)
+  const [infoSections, setInfoSections] = useState<InfoSectionDraft[]>([]);
+  const [nutritionRows, setNutritionRows] = useState<NutritionRowDraft[]>([]);
   const [selectedMedia, setSelectedMedia] = useState<number[]>([]);
   const [primaryMedia, setPrimaryMedia] = useState<number | null>(null);
-  const [promoCodes, setPromoCodes] = useState<
-    { id: number; code: string; status: number; discount_type: string; discount_value: number }[]
-  >([]);
+  // const [promoCodes, setPromoCodes] = useState<
+  //   { id: number; code: string; status: number; discount_type: string; discount_value: number }[]
+  // >([]);
 
   const [assignedStores, setassignedStores] = useState<AssignedStores[]>([]);
   const [unassigningId, setUnassigningId] = useState<string | number | null>(null);
@@ -284,18 +297,41 @@ export default function ProductFormComponent({
   // ------------------ Fetch Data ------------------
 
   useEffect(() => {
-    fetch("/api/category")
-      .then((r) => r.json())
-      .then((d) => setCategories(d.items || []));
-    fetch("/api/subcategory")
+    fetch("/api/category?active=true")
       .then((r) => r.json())
       .then((d) => {
-        setSubcategories(d.items || []);
+        const items: Category[] = d.items || [];
+        setCategories((prev) => {
+          const extras = prev.filter(
+            (p) => !items.some((i) => String(i.id) === String(p.id)),
+          );
+          return [...items, ...extras];
+        });
+      });
+    fetch("/api/subcategory?active=true")
+      .then((r) => r.json())
+      .then((d) => {
+        const items: Subcategory[] = d.items || [];
+        setSubcategories((prev) => {
+          const extras = prev.filter(
+            (p) => !items.some((i) => String(i.id) === String(p.id)),
+          );
+          return [...items, ...extras];
+        });
         setSubcategoriesLoaded(true);
       });
-    fetch("/api/brand")
+    fetch("/api/brand?active=true")
       .then((r) => r.json())
-      .then((d) => setBrands(d.items || []));
+      .then((d) => {
+        const items: Brand[] = d.items || [];
+        setBrands((prev) => {
+          const extras = prev.filter(
+            (p) =>
+              !items.some((i) => String(i.brand_id) === String(p.brand_id)),
+          );
+          return [...items, ...extras];
+        });
+      });
     fetch("/api/countries?shippable=true")
       .then((r) => r.json())
       .then(setCountries);
@@ -306,10 +342,10 @@ export default function ProductFormComponent({
       .then((r) => r.json())
       .then((rows) => setAllStores(Array.isArray(rows) ? rows : []))
       .catch(() => setAllStores([]));
-    fetch("/api/products/promos")
-      .then((r) => r.json())
-      .then((d) => setPromoCodes(d.items || []))
-      .catch(() => setPromoCodes([]));
+    // fetch("/api/products/promos")
+    //   .then((r) => r.json())
+    //   .then((d) => setPromoCodes(d.items || []))
+    //   .catch(() => setPromoCodes([]));
   }, []);
 
   // const [page, setPage] = useState(1);
@@ -432,42 +468,43 @@ export default function ProductFormComponent({
     [originCountries],
   );
 
-  const watchedPromoCode = watch("promo_code");
+  // const watchedPromoCode = watch("promo_code");
 
-  const promoCodeOptions = useMemo(() => {
-    const isPercent = (type: string) =>
-      type === "PERCENT" || type === "percentage";
+  // const promoCodeOptions = useMemo(() => {
+  //   const isPercent = (type: string) =>
+  //     type === "PERCENT" || type === "percentage";
 
-    const active = promoCodes
-      .filter((p) => Number(p.status) === 1)
-      .map((p) => {
-        const discountLabel = isPercent(p.discount_type)
-          ? `${p.discount_value}% Off`
-          : `€${Number(p.discount_value).toLocaleString()} Flat`;
-        return {
-          value: p.code,
-          label: `${p.code} — ${discountLabel}`,
-        };
-      });
+  //   const active = promoCodes
+  //     .filter((p) => Number(p.status) === 1)
+  //     .map((p) => {
+  //       const discountLabel = isPercent(p.discount_type)
+  //         ? `${p.discount_value}% Off`
+  //         : `€${Number(p.discount_value).toLocaleString()} Flat`;
+  //       return {
+  //         value: p.code,
+  //         label: `${p.code} — ${discountLabel}`,
+  //       };
+  //     });
 
-    // Keep a saved/inactive code visible on edit if it's no longer in the active list
-    if (
-      watchedPromoCode &&
-      !active.some((o) => o.value === watchedPromoCode)
-    ) {
-      active.unshift({
-        value: watchedPromoCode,
-        label: watchedPromoCode,
-      });
-    }
+  //   // Keep a saved/inactive code visible on edit if it's no longer in the active list
+  //   if (
+  //     watchedPromoCode &&
+  //     !active.some((o) => o.value === watchedPromoCode)
+  //   ) {
+  //     active.unshift({
+  //       value: watchedPromoCode,
+  //       label: watchedPromoCode,
+  //     });
+  //   }
 
-    return active;
-  }, [promoCodes, watchedPromoCode]);
+  //   return active;
+  // }, [promoCodes, watchedPromoCode]);
 
   const [accordionOpen, setAccordionOpen] = useState(true);
   const [pricingOpen, setPricingOpen] = useState(true);
   const [storesOpen, setStoresOpen] = useState(true);
   const [imagesOpen, setImagesOpen] = useState(true);
+  const [contentOpen, setContentOpen] = useState(true);
 
   // ---------------- Discount ----------------
 
@@ -529,6 +566,8 @@ export default function ProductFormComponent({
         country_of_origin: originCountry?.label ?? null,
         b2b_prices: b2bPrices,
         store_ids: selectedStoreIds,
+        info_sections: cleanInfoSections(infoSections),
+        nutrition: cleanNutrition(nutritionRows),
       });
 
       const url =
@@ -762,10 +801,65 @@ export default function ProductFormComponent({
         setValue("category_id", data.category_id || null);
         setValue("subcategory_id", data.subcategory_id || null);
         setValue("brand_id", data.brand_id || null);
+
+        // Keep currently assigned inactive catalog items visible when editing
+        if (data.category_id) {
+          try {
+            const item = await fetch(
+              `/api/category?id=${data.category_id}`,
+            ).then((r) => r.json());
+            if (item?.id) {
+              setCategories((current) =>
+                current.some((c) => String(c.id) === String(item.id))
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        if (data.subcategory_id) {
+          try {
+            const item = await fetch(
+              `/api/subcategory?id=${data.subcategory_id}`,
+            ).then((r) => r.json());
+            if (item?.id) {
+              setSubcategories((current) =>
+                current.some((s) => String(s.id) === String(item.id))
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        if (data.brand_id) {
+          try {
+            const item = await fetch(`/api/brand?id=${data.brand_id}`).then(
+              (r) => r.json(),
+            );
+            if (item?.brand_id) {
+              setBrands((current) =>
+                current.some(
+                  (b) => String(b.brand_id) === String(item.brand_id),
+                )
+                  ? current
+                  : [...current, item],
+              );
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+
         setValue("discount_type", data.discount_type || null);
         setValue("discount_value", data.discount_value || null);
         setValue("description", data.description || "");
         setValue("health_benefits", data.health_benefits || "");
+        setInfoSections(toInfoSectionDrafts(data.info_sections));
+        setNutritionRows(toNutritionDrafts(data.nutrition));
 
         setValue(
           "country_ids",
@@ -786,6 +880,7 @@ export default function ProductFormComponent({
         setValue("base_price", safeNumber(data.base_price) ?? 0);
         setValue("purchase_price", safeNumber(data.purchase_price) ?? 0);
         setValue("quantity", safeNumber(data.quantity) ?? 0);
+        setValue("status", Number(data.status) === 0 ? 0 : 1);
         setValue("promo_code", data.promo_code || null);
 
         // console.log("data.images === ", data.images);
@@ -984,7 +1079,7 @@ export default function ProductFormComponent({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block mb-1 font-medium">
                       Brand <span className="text-red-500">*</span>
@@ -1015,6 +1110,23 @@ export default function ProductFormComponent({
                       placeholder="Select Country of Origin"
                       isDisabled={isView}
                     />
+                  </div>
+
+                  <div>
+                    <label className="block mb-1 font-medium">Status</label>
+                    <select
+                      {...register("status", { valueAsNumber: true })}
+                      disabled={isView}
+                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring focus:ring-blue-200 disabled:bg-gray-50 disabled:cursor-not-allowed"
+                    >
+                      <option value={1}>Active</option>
+                      <option value={0}>Inactive</option>
+                    </select>
+                    {errors.status && (
+                      <p className="text-sm text-red-600 mt-1">
+                        {errors.status.message as string}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1071,6 +1183,41 @@ export default function ProductFormComponent({
                         onChange={field.onChange}
                       />
                     )}
+                    disabled={isView}
+                  />
+                </div>
+              </div>
+            </Accordion>
+
+            <Accordion
+              title="Product Page Sections & Nutrition"
+              icon={Info}
+              open={contentOpen}
+              onToggle={() => setContentOpen(!contentOpen)}
+            >
+              <div className="p-4 space-y-6">
+                <div>
+                  <h5 className="font-medium mb-1">Additional product information</h5>
+                  <p className="text-sm text-gray-500 mb-3">
+                    Extra blocks shown under the description on the product page
+                    (max 5 — stored as field1–field5 label/value).
+                  </p>
+                  <InfoSectionsEditor
+                    value={infoSections}
+                    onChange={setInfoSections}
+                    disabled={isView}
+                  />
+                </div>
+
+                <div className="border-t pt-4">
+                  <h5 className="font-medium mb-1">Nutritional Value</h5>
+                  <p className="text-sm text-gray-500 mb-3">
+                    Rows for the nutrition table. Tick &quot;Indented&quot; for sub-rows
+                    like &quot;of which sugars&quot;.
+                  </p>
+                  <NutritionEditor
+                    value={nutritionRows}
+                    onChange={setNutritionRows}
                     disabled={isView}
                   />
                 </div>
@@ -1183,6 +1330,7 @@ export default function ProductFormComponent({
                         { value: "fixed", label: "Fixed Amount" },
                       ]}
                       isDisabled={isView}
+                      isClearable
                     />
                   </div>
 
@@ -1193,10 +1341,14 @@ export default function ProductFormComponent({
                     <input
                       type="number"
                       {...register("discount_value", { valueAsNumber: true })}
-                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
-                      placeholder="0.00"
+                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400"
+                      placeholder={
+                        discountType
+                          ? "0.00"
+                          : "Select discount type first"
+                      }
                       min={0}
-                      disabled={isView}
+                      disabled={isView || !discountType}
                     />
                   </div>
 
@@ -1220,7 +1372,7 @@ export default function ProductFormComponent({
                   </div>
                 </div>
 
-                {/* 🌟 Row 3: Checkout Promotion Code Link Module */}
+                {/* 🌟 Row 3: Checkout Promotion Code Link Module
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
                   <div>
                     <label className="block mb-1 text-sm font-medium text-gray-700">
@@ -1236,7 +1388,7 @@ export default function ProductFormComponent({
                     />
                   </div>
 
-                  {/* <div>
+                  <div>
                     <label className="block mb-1 text-sm font-medium text-gray-700">
                       Promo Code Deductible Value
                     </label>
@@ -1247,8 +1399,9 @@ export default function ProductFormComponent({
                       disabled={isView}
                       className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
                     />
-                  </div> */}
+                  </div>
                 </div>
+                */}
 
                 {/* 🌟 Section 4: Conditional Render - B2B Tier Configurations Grid */}
                 {watch("customer_type") === "B2B" && (

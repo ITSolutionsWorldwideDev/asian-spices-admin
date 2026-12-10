@@ -67,6 +67,18 @@ export const productSchema = z
   })
   .superRefine((data, ctx) => {
     // Standard discount validation
+    if (
+      data.discount_value != null &&
+      data.discount_value !== 0 &&
+      !data.discount_type
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Select a discount type before setting a discount value",
+        path: ["discount_type"],
+      });
+    }
+
     if (data.discount_type && !data.discount_value) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
