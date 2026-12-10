@@ -219,11 +219,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (
-        row.Status &&
-        !["Active", "Inactive"].includes(String(row.Status).trim())
-      ) {
-        fieldErrors.Status = "must be Active or Inactive";
+      if (row.Status) {
+        const status = String(row.Status).trim().toLowerCase();
+        if (!["active", "inactive"].includes(status)) {
+          fieldErrors.Status = "must be Active or Inactive";
+        }
       }
 
       if (row["B2B Prices"]) {

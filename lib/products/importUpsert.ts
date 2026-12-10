@@ -317,7 +317,7 @@ export function resolveImportValues(
     quantity,
     discountType: normalizeImportDiscountType(row["Discount Type"]),
     discountValue: normNumber(row["Discount Value"]),
-    status: normText(row.Status) === "Inactive" ? 0 : 1,
+    status: normKey(row.Status) === "inactive" ? 0 : 1,
     b2bPrices: b2bPricesProvided ? parseB2bPrices(b2bRaw) : null,
     b2bPricesProvided,
     infoSections: infoSections.items,

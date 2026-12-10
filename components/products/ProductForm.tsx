@@ -173,9 +173,9 @@ export default function ProductFormComponent({
   const [nutritionRows, setNutritionRows] = useState<NutritionRowDraft[]>([]);
   const [selectedMedia, setSelectedMedia] = useState<number[]>([]);
   const [primaryMedia, setPrimaryMedia] = useState<number | null>(null);
-  const [promoCodes, setPromoCodes] = useState<
-    { id: number; code: string; status: number; discount_type: string; discount_value: number }[]
-  >([]);
+  // const [promoCodes, setPromoCodes] = useState<
+  //   { id: number; code: string; status: number; discount_type: string; discount_value: number }[]
+  // >([]);
 
   const [assignedStores, setassignedStores] = useState<AssignedStores[]>([]);
   const [unassigningId, setUnassigningId] = useState<string | number | null>(null);
@@ -342,10 +342,10 @@ export default function ProductFormComponent({
       .then((r) => r.json())
       .then((rows) => setAllStores(Array.isArray(rows) ? rows : []))
       .catch(() => setAllStores([]));
-    fetch("/api/products/promos")
-      .then((r) => r.json())
-      .then((d) => setPromoCodes(d.items || []))
-      .catch(() => setPromoCodes([]));
+    // fetch("/api/products/promos")
+    //   .then((r) => r.json())
+    //   .then((d) => setPromoCodes(d.items || []))
+    //   .catch(() => setPromoCodes([]));
   }, []);
 
   // const [page, setPage] = useState(1);
@@ -468,37 +468,37 @@ export default function ProductFormComponent({
     [originCountries],
   );
 
-  const watchedPromoCode = watch("promo_code");
+  // const watchedPromoCode = watch("promo_code");
 
-  const promoCodeOptions = useMemo(() => {
-    const isPercent = (type: string) =>
-      type === "PERCENT" || type === "percentage";
+  // const promoCodeOptions = useMemo(() => {
+  //   const isPercent = (type: string) =>
+  //     type === "PERCENT" || type === "percentage";
 
-    const active = promoCodes
-      .filter((p) => Number(p.status) === 1)
-      .map((p) => {
-        const discountLabel = isPercent(p.discount_type)
-          ? `${p.discount_value}% Off`
-          : `€${Number(p.discount_value).toLocaleString()} Flat`;
-        return {
-          value: p.code,
-          label: `${p.code} — ${discountLabel}`,
-        };
-      });
+  //   const active = promoCodes
+  //     .filter((p) => Number(p.status) === 1)
+  //     .map((p) => {
+  //       const discountLabel = isPercent(p.discount_type)
+  //         ? `${p.discount_value}% Off`
+  //         : `€${Number(p.discount_value).toLocaleString()} Flat`;
+  //       return {
+  //         value: p.code,
+  //         label: `${p.code} — ${discountLabel}`,
+  //       };
+  //     });
 
-    // Keep a saved/inactive code visible on edit if it's no longer in the active list
-    if (
-      watchedPromoCode &&
-      !active.some((o) => o.value === watchedPromoCode)
-    ) {
-      active.unshift({
-        value: watchedPromoCode,
-        label: watchedPromoCode,
-      });
-    }
+  //   // Keep a saved/inactive code visible on edit if it's no longer in the active list
+  //   if (
+  //     watchedPromoCode &&
+  //     !active.some((o) => o.value === watchedPromoCode)
+  //   ) {
+  //     active.unshift({
+  //       value: watchedPromoCode,
+  //       label: watchedPromoCode,
+  //     });
+  //   }
 
-    return active;
-  }, [promoCodes, watchedPromoCode]);
+  //   return active;
+  // }, [promoCodes, watchedPromoCode]);
 
   const [accordionOpen, setAccordionOpen] = useState(true);
   const [pricingOpen, setPricingOpen] = useState(true);
@@ -880,6 +880,7 @@ export default function ProductFormComponent({
         setValue("base_price", safeNumber(data.base_price) ?? 0);
         setValue("purchase_price", safeNumber(data.purchase_price) ?? 0);
         setValue("quantity", safeNumber(data.quantity) ?? 0);
+        setValue("status", Number(data.status) === 0 ? 0 : 1);
         setValue("promo_code", data.promo_code || null);
 
         // console.log("data.images === ", data.images);
@@ -1078,7 +1079,7 @@ export default function ProductFormComponent({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block mb-1 font-medium">
                       Brand <span className="text-red-500">*</span>
@@ -1109,6 +1110,23 @@ export default function ProductFormComponent({
                       placeholder="Select Country of Origin"
                       isDisabled={isView}
                     />
+                  </div>
+
+                  <div>
+                    <label className="block mb-1 font-medium">Status</label>
+                    <select
+                      {...register("status", { valueAsNumber: true })}
+                      disabled={isView}
+                      className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring focus:ring-blue-200 disabled:bg-gray-50 disabled:cursor-not-allowed"
+                    >
+                      <option value={1}>Active</option>
+                      <option value={0}>Inactive</option>
+                    </select>
+                    {errors.status && (
+                      <p className="text-sm text-red-600 mt-1">
+                        {errors.status.message as string}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1354,7 +1372,7 @@ export default function ProductFormComponent({
                   </div>
                 </div>
 
-                {/* 🌟 Row 3: Checkout Promotion Code Link Module */}
+                {/* 🌟 Row 3: Checkout Promotion Code Link Module
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
                   <div>
                     <label className="block mb-1 text-sm font-medium text-gray-700">
@@ -1370,7 +1388,7 @@ export default function ProductFormComponent({
                     />
                   </div>
 
-                  {/* <div>
+                  <div>
                     <label className="block mb-1 text-sm font-medium text-gray-700">
                       Promo Code Deductible Value
                     </label>
@@ -1381,8 +1399,9 @@ export default function ProductFormComponent({
                       disabled={isView}
                       className="w-full rounded border border-gray-300 px-3 py-2 text-sm"
                     />
-                  </div> */}
+                  </div>
                 </div>
+                */}
 
                 {/* 🌟 Section 4: Conditional Render - B2B Tier Configurations Grid */}
                 {watch("customer_type") === "B2B" && (
