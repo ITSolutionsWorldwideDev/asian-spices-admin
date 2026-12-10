@@ -21,9 +21,9 @@ type Product = {
   name: string;
   sku: string;
   item_code: string;
-  category: string;
-  subcategory: string;
-  brand: string;
+  category: string | null;
+  subcategory: string | null;
+  brand: string | null;
   weight?: string | null;
   base_price: number;
   quantity: number;
@@ -197,12 +197,16 @@ export default function ProductListComponent() {
     {
       title: "Category",
       dataIndex: "category",
-      sorter: (a: Product, b: Product) => a.category.localeCompare(b.category),
+      sorter: (a: Product, b: Product) =>
+        (a.category || "").localeCompare(b.category || ""),
+      render: (category: string | null | undefined) => category || "—",
     },
     {
       title: "Brand",
       dataIndex: "brand",
-      sorter: (a: Product, b: Product) => a.brand.localeCompare(b.brand),
+      sorter: (a: Product, b: Product) =>
+        (a.brand || "").localeCompare(b.brand || ""),
+      render: (brand: string | null | undefined) => brand || "—",
     },
     {
       title: "Weight",
