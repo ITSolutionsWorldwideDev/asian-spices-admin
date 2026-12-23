@@ -27,6 +27,7 @@ import {
 import { resolveInfoSections } from "@/lib/products/productContent";
 import { parseNutrition } from "@/lib/validations/productContent";
 import { saveProductContent } from "@/lib/products/productContent";
+import { syncManyMerchantProductsSafe } from "@/lib/merchant/sync";
 
 type ImportRow = {
   row: number;
@@ -515,6 +516,9 @@ export async function POST(req: NextRequest) {
     }
 
     await client.query("COMMIT");
+
+    // Keep Merchant Center in sync after bulk create/update
+    await syncManyMerchantProductsSafe(touchedProductIds.map(String));
 
     return NextResponse.json({
       success: true,

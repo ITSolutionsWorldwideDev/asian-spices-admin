@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStorePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { pool } from "@/core/db";
+import { syncOneMerchantProductSafe } from "@/lib/merchant/sync";
 
 export async function POST(
   req: Request,
@@ -61,6 +62,7 @@ export async function POST(
     }
 
     await client.query("COMMIT");
+    await syncOneMerchantProductSafe(String(id));
     return NextResponse.json({ success: true });
   } catch (e: any) {
     await client.query("ROLLBACK");
@@ -131,6 +133,7 @@ export async function PUT(
     }
 
     await client.query("COMMIT");
+    await syncOneMerchantProductSafe(String(id));
     return NextResponse.json({ success: true });
   } catch (e: any) {
     await client.query("ROLLBACK");

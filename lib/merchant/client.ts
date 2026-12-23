@@ -5,6 +5,18 @@ type ServiceAccount = {
   private_key: string;
 };
 
+export type MerchantProductInput = {
+  offerId: string;
+  title: string;
+  description: string;
+  link: string;
+  imageLink: string;
+  availability: "IN_STOCK" | "OUT_OF_STOCK";
+  price: number;
+  salePrice: number | null;
+  brand?: string | null;
+};
+
 function readServiceAccount(): ServiceAccount {
   const raw = process.env.GOOGLE_MERCHANT_SA_JSON || "";
   if (!raw) {
@@ -19,8 +31,39 @@ function readServiceAccount(): ServiceAccount {
   };
 }
 
+export function hasMerchantConfig() {
+  return Boolean(
+    process.env.GOOGLE_MERCHANT_SA_JSON &&
+      process.env.GOOGLE_MERCHANT_DATA_SOURCE_ID,
+  );
+}
+
+function getMerchantAccountId() {
+  return process.env.GOOGLE_MERCHANT_ID || "5823525392";
+}
+
+function getMerchantDataSource() {
+  const accountId = getMerchantAccountId();
+  const dataSourceId = process.env.GOOGLE_MERCHANT_DATA_SOURCE_ID || "";
+  if (!dataSourceId) {
+    throw new Error("GOOGLE_MERCHANT_DATA_SOURCE_ID is missing");
+  }
+
+  return dataSourceId.startsWith("accounts/")
+    ? dataSourceId
+    : `accounts/${accountId}/dataSources/${dataSourceId}`;
+}
+
+function getMerchantLanguage() {
+  return process.env.GOOGLE_MERCHANT_LANGUAGE || "nl";
+}
+
+function getMerchantFeedLabel() {
+  return process.env.GOOGLE_MERCHANT_FEED_LABEL || "NL";
+}
+
 /** Get a Google access token from the service account. */
-async function getAccessToken() {
+export async function getAccessToken() {
   const account = readServiceAccount();
   const now = Math.floor(Date.now() / 1000);
 
@@ -58,42 +101,42 @@ function toMicros(amount: number) {
 }
 
 /**
- * Insert/update price on the supplemental API data source.
- * offerId must match the Google Sheet product id (SKU).
+ * Create or update one product in Merchant Center.
+ * offerId must match the SKU.
  */
-export async function pushMerchantPrice(input: {
+export async function pushMerchantProduct(input: {
   accessToken: string;
-  offerId: string;
-  price: number;
-  salePrice: number | null;
+  product: MerchantProductInput;
 }) {
-  const accountId = process.env.GOOGLE_MERCHANT_ID || "5823525392";
-  const dataSourceId = process.env.GOOGLE_MERCHANT_DATA_SOURCE_ID || "";
-  const language = process.env.GOOGLE_MERCHANT_LANGUAGE || "nl";
-  const feedLabel = process.env.GOOGLE_MERCHANT_FEED_LABEL || "NL";
-
-  if (!dataSourceId) {
-    throw new Error("GOOGLE_MERCHANT_DATA_SOURCE_ID is missing");
-  }
-
-  const dataSource = dataSourceId.startsWith("accounts/")
-    ? dataSourceId
-    : `accounts/${accountId}/dataSources/${dataSourceId}`;
-
+  const accountId = getMerchantAccountId();
+  const dataSource = getMerchantDataSource();
   const url =
     `https://merchantapi.googleapis.com/products/v1/accounts/${accountId}` +
     `/productInputs:insert?dataSource=${encodeURIComponent(dataSource)}`;
 
   const productAttributes: Record<string, unknown> = {
+    title: input.product.title,
+    description: input.product.description,
+    link: input.product.link,
+    imageLink: input.product.imageLink,
+    availability: input.product.availability,
+    condition: "NEW",
     price: {
-      amountMicros: toMicros(input.price),
+      amountMicros: toMicros(input.product.price),
       currencyCode: "EUR",
     },
   };
 
-  if (input.salePrice != null && input.salePrice < input.price) {
+  if (input.product.brand) {
+    productAttributes.brand = input.product.brand;
+  }
+
+  if (
+    input.product.salePrice != null &&
+    input.product.salePrice < input.product.price
+  ) {
     productAttributes.salePrice = {
-      amountMicros: toMicros(input.salePrice),
+      amountMicros: toMicros(input.product.salePrice),
       currencyCode: "EUR",
     };
   }
@@ -105,17 +148,41 @@ export async function pushMerchantPrice(input: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      offerId: input.offerId,
-      contentLanguage: language,
-      feedLabel,
+      offerId: input.product.offerId,
+      contentLanguage: getMerchantLanguage(),
+      feedLabel: getMerchantFeedLabel(),
       productAttributes,
     }),
   });
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${input.offerId}: ${res.status} ${text}`);
+    throw new Error(`${input.product.offerId}: ${res.status} ${text}`);
   }
 }
 
-export { getAccessToken };
+/** Remove one product from the configured Merchant data source. */
+export async function deleteMerchantProduct(input: {
+  accessToken: string;
+  offerId: string;
+}) {
+  const accountId = getMerchantAccountId();
+  const dataSource = getMerchantDataSource();
+  const productInput = `${getMerchantLanguage()}~${getMerchantFeedLabel()}~${input.offerId}`;
+  const url =
+    `https://merchantapi.googleapis.com/products/v1/accounts/${accountId}` +
+    `/productInputs/${productInput}?dataSource=${encodeURIComponent(dataSource)}`;
+
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${input.accessToken}` },
+  });
+
+  // Already gone is fine
+  if (res.status === 404) return;
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`${input.offerId}: ${res.status} ${text}`);
+  }
+}

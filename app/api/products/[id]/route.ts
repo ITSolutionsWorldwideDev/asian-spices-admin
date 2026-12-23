@@ -20,6 +20,10 @@ import {
   resolveInfoSections,
   saveProductContent,
 } from "@/lib/products/productContent";
+import {
+  removeOneMerchantProductSafe,
+  syncOneMerchantProductSafe,
+} from "@/lib/merchant/sync";
 
 const DEFAULT_STORE_ID = "afef3fd5-c31a-440a-ae56-99eca0b24359";
 
@@ -105,6 +109,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       id,
       brandName,
     );
+
+    const oldProduct = await client.query(
+      `SELECT sku FROM store_products WHERE id = $1`,
+      [id],
+    );
+    const oldSku = String(oldProduct.rows[0]?.sku || "").trim();
 
     const product = await client.query(
       `
@@ -225,6 +235,13 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
 
     await client.query("COMMIT");
+
+    // If SKU changed, remove the old Merchant Center id first
+    if (oldSku && oldSku !== sku) {
+      await removeOneMerchantProductSafe(oldSku);
+    }
+    await syncOneMerchantProductSafe(String(id));
+
     return NextResponse.json(product.rows[0], { status: 200 });
   } catch (e: any) {
     await client.query("ROLLBACK");

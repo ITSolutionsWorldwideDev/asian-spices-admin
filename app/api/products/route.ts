@@ -18,6 +18,8 @@ import {
 } from "@/lib/products/product-slug";
 import { validateProductContent } from "@/lib/validations/productContent";
 import { saveProductContent } from "@/lib/products/productContent";
+import { syncOneMerchantProductSafe } from "@/lib/merchant/sync";
+import { removeOneMerchantProductSafe } from "@/lib/merchant/sync";
 
 /* ------------------ GET (List Products) ------------------ */
 export async function GET(req: NextRequest) {
@@ -241,6 +243,8 @@ export async function POST(req: NextRequest) {
     }
 
     await client.query("COMMIT");
+    // Send the new product to Merchant Center after it is saved
+    await syncOneMerchantProductSafe(String(productId));
     return NextResponse.json(productResult.rows[0], { status: 201 });
   } catch (e: any) {
     await client.query("ROLLBACK");
@@ -297,6 +301,9 @@ export async function DELETE(req: NextRequest) {
         country: geo.country,
       },
     });
+
+    // Remove the deleted SKU from Merchant Center
+    await removeOneMerchantProductSafe(String(deleted.sku || ""));
 
     return NextResponse.json({ message: "Product deleted successfully" });
   } catch (err) {

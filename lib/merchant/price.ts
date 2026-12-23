@@ -1,4 +1,6 @@
 import { pool } from "@/core/db";
+import { toCleanImageUrl } from "@/lib/media/toCleanImageUrl";
+import type { MerchantProductInput } from "@/lib/merchant/client";
 
 type TaxRule = {
   category_id: string | null;
@@ -11,6 +13,11 @@ export type MerchantProductPrice = {
   price: number;
   /** Sale VAT-inclusive price, only when the page shows a real sale */
   salePrice: number | null;
+};
+
+export type MerchantProduct = MerchantProductInput & {
+  productId: string;
+  status: number;
 };
 
 /** Same VAT rule as the storefront: category → global → 21%. */
@@ -168,5 +175,162 @@ export async function getNlMerchantPrices(): Promise<MerchantProductPrice[]> {
     });
   }
 
+  return rows;
+}
+
+function getSiteUrl() {
+  const siteUrl =
+    process.env.GOOGLE_MERCHANT_SITE_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    "https://asianspices.online";
+  return siteUrl.replace(/\/+$/, "");
+}
+
+function toPlainText(value: unknown) {
+  return String(value || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toProductLink(product: any) {
+  const segment =
+    String(product.subcategory_slug || "").trim() ||
+    String(product.category_slug || "").trim() ||
+    "products";
+  const slug = String(product.slug || "").trim();
+  return `${getSiteUrl()}/${segment}/${slug}`.replace(/([^:]\/)\/+/g, "$1");
+}
+
+function toImageLink(product: any) {
+  const raw = String(product.image_url || "").trim();
+  if (!raw) return "";
+
+  const cleaned = toCleanImageUrl(raw, product.image_name, getSiteUrl());
+  if (cleaned.startsWith("http")) return cleaned;
+  return `${getSiteUrl()}${cleaned.startsWith("/") ? "" : "/"}${cleaned}`;
+}
+
+async function loadTaxRules() {
+  const taxResult = await pool.query<TaxRule>(
+    `SELECT category_id, tax_rate
+     FROM platform_tax_rules
+     WHERE country_code = 'NL' AND is_active = true`,
+  );
+  return taxResult.rows;
+}
+
+const merchantProductSelect = `
+  SELECT
+    p.id,
+    p.name,
+    p.slug,
+    p.sku,
+    p.description,
+    p.status,
+    p.quantity,
+    p.base_price,
+    p.sale_price,
+    p.discount_type,
+    p.discount_value,
+    p.category_id,
+    c.slug AS category_slug,
+    sc.slug AS subcategory_slug,
+    b.name AS brand,
+    cat.min_offered_price,
+    cat.total_available_stock,
+    img.image_url,
+    img.image_name
+  FROM store_products p
+  LEFT JOIN store_categories c ON c.id = p.category_id
+  LEFT JOIN store_subcategories sc ON sc.id = p.subcategory_id
+  LEFT JOIN store_brands b ON b.brand_id = p.brand_id
+  LEFT JOIN (
+    SELECT
+      spc.product_id,
+      MIN(spc.price) AS min_offered_price,
+      SUM(spc.quantity) AS total_available_stock
+    FROM store_product_catalog spc
+    INNER JOIN store_settings ss ON ss.store_id = spc.store_id
+    WHERE ss.country_code = 'NL' AND spc.status = 1
+    GROUP BY spc.product_id
+  ) cat ON cat.product_id = p.id
+  LEFT JOIN LATERAL (
+    SELECT
+      COALESCE(
+        CASE WHEN pi.url LIKE 'http%' THEN pi.url END,
+        m.file_url
+      ) AS image_url,
+      m.file_name AS image_name
+    FROM store_product_images pi
+    LEFT JOIN media m ON m.media_id::text = pi.url
+    WHERE pi.product_id = p.id
+    ORDER BY pi.is_primary DESC, pi.id ASC
+    LIMIT 1
+  ) img ON true
+`;
+
+function mapMerchantProduct(
+  product: any,
+  taxRules: TaxRule[],
+): MerchantProduct | null {
+  const sku = String(product.sku || "").trim();
+  if (!sku) return null;
+
+  const taxRate = resolveTaxRate(taxRules, product.category_id);
+  const { currentPrice, originalPrice } = getStorefrontPrices(product, taxRate);
+  if (!(currentPrice > 0)) return null;
+
+  const title = String(product.name || "").trim();
+  const link = toProductLink(product);
+  const imageLink = toImageLink(product);
+  if (!title || !product.slug || !imageLink) return null;
+
+  const stock = Number(product.total_available_stock ?? product.quantity ?? 0);
+  const hasSale = originalPrice != null && originalPrice > currentPrice;
+
+  return {
+    productId: String(product.id),
+    status: Number(product.status),
+    offerId: sku,
+    title,
+    description: toPlainText(product.description) || title,
+    link,
+    imageLink,
+    availability: stock > 0 ? "IN_STOCK" : "OUT_OF_STOCK",
+    price: hasSale ? originalPrice! : currentPrice,
+    salePrice: hasSale ? currentPrice : null,
+    brand: product.brand ? String(product.brand) : null,
+  };
+}
+
+/** Load one product for Merchant Center create/update. */
+export async function getMerchantProductById(
+  productId: string,
+): Promise<MerchantProduct | null> {
+  const taxRules = await loadTaxRules();
+  const result = await pool.query(`${merchantProductSelect} WHERE p.id = $1`, [
+    productId,
+  ]);
+  if (!result.rows.length) return null;
+  return mapMerchantProduct(result.rows[0], taxRules);
+}
+
+/** Load active NL products that can be sent to Merchant Center. */
+export async function getNlMerchantProducts(): Promise<MerchantProduct[]> {
+  const taxRules = await loadTaxRules();
+  const result = await pool.query(
+    `${merchantProductSelect}
+     WHERE p.status = 1
+       AND p.sku IS NOT NULL
+       AND TRIM(p.sku) <> ''
+       AND cat.min_offered_price IS NOT NULL`,
+  );
+
+  const rows: MerchantProduct[] = [];
+  for (const product of result.rows) {
+    const mapped = mapMerchantProduct(product, taxRules);
+    if (mapped) rows.push(mapped);
+  }
   return rows;
 }
