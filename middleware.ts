@@ -49,11 +49,30 @@ export default withAuth(
       // Activity logging: fire-and-forget for all mutations
       const MUTATION_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
       const SKIP_LOG = ["/api/log", "/api/auth", "/api/activity", "/api/uploadthing"];
+      // Product delete writes a rich audit row (name/sku) in the route itself
+      const skipRichSelfAudit =
+        req.method === "DELETE" && pathname === "/api/products";
 
       if (
         MUTATION_METHODS.includes(req.method) &&
-        !SKIP_LOG.some((p) => pathname.startsWith(p))
+        !SKIP_LOG.some((p) => pathname.startsWith(p)) &&
+        !skipRichSelfAudit
       ) {
+        const forwarded = req.headers.get("x-forwarded-for");
+        const ip =
+          forwarded?.split(",")[0]?.trim() ||
+          req.headers.get("x-real-ip") ||
+          req.headers.get("cf-connecting-ip") ||
+          null;
+        const city =
+          req.headers.get("x-vercel-ip-city") ||
+          req.headers.get("cf-ipcity") ||
+          null;
+        const country =
+          req.headers.get("x-vercel-ip-country") ||
+          req.headers.get("cf-ipcountry") ||
+          null;
+
         fetch(`${req.nextUrl.origin}/api/log`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -62,6 +81,17 @@ export default withAuth(
             actorEmail: token?.email ?? null,
             method: req.method,
             path: pathname,
+            ip,
+            city: city
+              ? (() => {
+                  try {
+                    return decodeURIComponent(city);
+                  } catch {
+                    return city;
+                  }
+                })()
+              : null,
+            country,
           }),
         }).catch(() => {});
       }

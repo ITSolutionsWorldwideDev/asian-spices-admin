@@ -3,6 +3,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { pool } from "@/core/db";
+import { logAudit } from "@/lib/audit";
+import { resolveRequestGeo } from "@/lib/audit/geo";
 import {
   findProductCodeConflict,
   normalizeProductCode,
@@ -254,7 +256,7 @@ export async function POST(req: NextRequest) {
 
 /* ------------------ DELETE (Remove Product) ------------------ */
 export async function DELETE(req: NextRequest) {
-  await requirePlatformAdmin();
+  const actor = await requirePlatformAdmin();
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
 
@@ -265,13 +267,37 @@ export async function DELETE(req: NextRequest) {
     await client.query("BEGIN");
     await client.query("DELETE FROM store_order_items WHERE product_id = $1", [id]);
     await client.query("DELETE FROM store_product_prices WHERE product_id = $1", [id]);
-    const result = await client.query("DELETE FROM store_products WHERE id = $1 RETURNING *", [id]);
+    const result = await client.query(
+      "DELETE FROM store_products WHERE id = $1 RETURNING id, name, sku",
+      [id],
+    );
 
     if (!result.rows.length) {
+      await client.query("ROLLBACK");
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
 
+    const deleted = result.rows[0];
+
     await client.query("COMMIT");
+
+    const geo = await resolveRequestGeo(req);
+
+    await logAudit({
+      actorId: actor.id,
+      action: "deleted product",
+      entity: "product",
+      entityId: deleted.id,
+      metadata: {
+        name: deleted.name,
+        sku: deleted.sku,
+        email: actor.email ?? null,
+        ip: geo.ip,
+        city: geo.city,
+        country: geo.country,
+      },
+    });
+
     return NextResponse.json({ message: "Product deleted successfully" });
   } catch (err) {
     await client.query("ROLLBACK");

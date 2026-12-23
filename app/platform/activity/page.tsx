@@ -1,7 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RefreshCw, Activity } from "lucide-react";
+import { RefreshCw, Activity, Search, X, MapPin } from "lucide-react";
+
+function formatLocation(log: {
+  geo_city?: string | null;
+  geo_country?: string | null;
+  geo_ip?: string | null;
+}) {
+  const place = [log.geo_city, log.geo_country].filter(Boolean).join(", ");
+  if (place) return place;
+  if (log.geo_ip) {
+    if (
+      log.geo_ip === "127.0.0.1" ||
+      log.geo_ip === "::1" ||
+      log.geo_ip.startsWith("192.168.") ||
+      log.geo_ip.startsWith("10.")
+    ) {
+      return "Local";
+    }
+    return log.geo_ip;
+  }
+  return null;
+}
 
 const SOURCE_COLORS: Record<string, string> = {
   general: "bg-blue-100 text-blue-700",
@@ -90,12 +111,24 @@ export default function ActivityLogPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const limit = 50;
 
   const fetchLogs = async (p = 1) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/activity?page=${p}&limit=${limit}`);
+      const params = new URLSearchParams({
+        page: String(p),
+        limit: String(limit),
+      });
+      if (q) params.set("q", q);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+
+      const res = await fetch(`/api/activity?${params.toString()}`);
       const data = await res.json();
       setLogs(data.logs || []);
       setTotal(data.total || 0);
@@ -106,9 +139,28 @@ export default function ActivityLogPage() {
 
   useEffect(() => {
     fetchLogs(page);
-  }, [page]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, q, from, to]);
 
-  const totalPages = Math.ceil(total / limit);
+  // Debounce search typing
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setPage(1);
+      setQ(searchInput.trim());
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const totalPages = Math.ceil(total / limit) || 1;
+  const hasFilters = Boolean(q || from || to);
+
+  const clearFilters = () => {
+    setSearchInput("");
+    setQ("");
+    setFrom("");
+    setTo("");
+    setPage(1);
+  };
 
   return (
     <div className="page-wrapper">
@@ -119,7 +171,7 @@ export default function ActivityLogPage() {
             <Activity className="text-blue-600" size={22} />
             <h1 className="text-2xl font-bold text-gray-900">Activity Log</h1>
             <span className="text-sm text-gray-400">
-              ({total} total entries)
+              ({total} {hasFilters ? "matching" : "total"} entries)
             </span>
           </div>
           <button
@@ -131,6 +183,60 @@ export default function ActivityLogPage() {
           </button>
         </div>
 
+        {/* Filters */}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search action, entity, email..."
+              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-300"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-xs text-gray-500">From</label>
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => {
+                setPage(1);
+                setFrom(e.target.value);
+              }}
+              className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-300"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-xs text-gray-500">To</label>
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => {
+                setPage(1);
+                setTo(e.target.value);
+              }}
+              className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-300"
+            />
+          </div>
+
+          {hasFilters && (
+            <button
+              onClick={clearFilters}
+              className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50"
+            >
+              <X size={14} />
+              Clear
+            </button>
+          )}
+        </div>
+
         {/* Table */}
         <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
           <table className="w-full text-sm">
@@ -140,13 +246,14 @@ export default function ActivityLogPage() {
                 <th className="px-5 py-3 text-left">Type</th>
                 <th className="px-5 py-3 text-left">Action</th>
                 <th className="px-5 py-3 text-left">Entity</th>
+                <th className="px-5 py-3 text-left">Location</th>
                 <th className="px-5 py-3 text-left">Performed By</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
               {loading && (
                 <tr>
-                  <td colSpan={5} className="text-center py-12 text-gray-400">
+                  <td colSpan={6} className="text-center py-12 text-gray-400">
                     Loading…
                   </td>
                 </tr>
@@ -154,11 +261,12 @@ export default function ActivityLogPage() {
               {!loading && logs.length === 0 && (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="text-center py-12 text-gray-400 italic"
                   >
-                    No activity recorded yet. Actions will appear here as you
-                    use the admin panel.
+                    {hasFilters
+                      ? "No activity matches your filters."
+                      : "No activity recorded yet. Actions will appear here as you use the admin panel."}
                   </td>
                 </tr>
               )}
@@ -182,7 +290,15 @@ export default function ActivityLogPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3 font-medium text-gray-800">
-                      {formatAction(log.action)}
+                      <div>{formatAction(log.action)}</div>
+                      {log.entity_label && (
+                        <div className="text-xs font-normal text-gray-500 mt-0.5">
+                          {log.entity_label}
+                          {log.entity_sku ? (
+                            <span className="text-gray-400"> · {log.entity_sku}</span>
+                          ) : null}
+                        </div>
+                      )}
                     </td>
                     <td className="px-5 py-3 text-gray-600">
                       <span className="mr-1">
@@ -194,6 +310,21 @@ export default function ActivityLogPage() {
                           #{log.entity_id.slice(0, 6)}
                         </span>
                       )}
+                    </td>
+                    <td className="px-5 py-3 text-gray-500 text-xs">
+                      {(() => {
+                        const location = formatLocation(log);
+                        if (!location) return "—";
+                        return (
+                          <span
+                            className="inline-flex items-center gap-1"
+                            title={log.geo_ip || undefined}
+                          >
+                            <MapPin size={12} className="text-gray-400 shrink-0" />
+                            {location}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-5 py-3 text-gray-500 text-xs">
                       {log.actor_label
@@ -209,7 +340,7 @@ export default function ActivityLogPage() {
         </div>
 
         {/* Pagination */}
-        {totalPages > 1 && (
+        {total > 0 && (
           <div className="flex items-center justify-between text-sm text-gray-500">
             <span>
               Page {page} of {totalPages}

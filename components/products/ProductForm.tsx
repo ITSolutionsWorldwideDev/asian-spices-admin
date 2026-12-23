@@ -1289,8 +1289,8 @@ export default function ProductFormComponent({
                         placeholder="0.00"
                         min={0}
                         step="0.01"
-                        disabled={isView}
-                        className="w-full rounded border border-gray-300 py-2 pl-7 pr-3 text-sm focus:ring-2 focus:ring-blue-500"
+                        disabled={isView || mode === "edit"}
+                        className="w-full rounded border border-gray-300 py-2 pl-7 pr-3 text-sm focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400"
                       />
                     </div>
                   </div>
