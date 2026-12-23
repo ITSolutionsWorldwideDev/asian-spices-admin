@@ -274,8 +274,9 @@ function mapMerchantProduct(
   product: any,
   taxRules: TaxRule[],
 ): MerchantProduct | null {
+  const productId = String(product.id || "").trim();
   const sku = String(product.sku || "").trim();
-  if (!sku) return null;
+  if (!productId || !sku) return null;
 
   const taxRate = resolveTaxRate(taxRules, product.category_id);
   const { currentPrice, originalPrice } = getStorefrontPrices(product, taxRate);
@@ -290,9 +291,10 @@ function mapMerchantProduct(
   const hasSale = originalPrice != null && originalPrice > currentPrice;
 
   return {
-    productId: String(product.id),
+    productId,
     status: Number(product.status),
-    offerId: sku,
+    offerId: productId,
+    sku,
     title,
     description: toPlainText(product.description) || title,
     link,

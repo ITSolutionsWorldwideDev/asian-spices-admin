@@ -302,8 +302,8 @@ export async function DELETE(req: NextRequest) {
       },
     });
 
-    // Remove the deleted SKU from Merchant Center
-    await removeOneMerchantProductSafe(String(deleted.sku || ""));
+    // Remove the deleted product UUID from Merchant Center
+    await removeOneMerchantProductSafe(String(deleted.id || ""));
 
     return NextResponse.json({ message: "Product deleted successfully" });
   } catch (err) {

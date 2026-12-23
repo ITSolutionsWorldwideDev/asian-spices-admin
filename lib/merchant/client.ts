@@ -6,7 +6,10 @@ type ServiceAccount = {
 };
 
 export type MerchantProductInput = {
+  /** Merchant Center Product-ID. This is the shop product UUID. */
   offerId: string;
+  /** Shop SKU, stored separately from Product-ID */
+  sku: string;
   title: string;
   description: string;
   link: string;
@@ -102,7 +105,7 @@ function toMicros(amount: number) {
 
 /**
  * Create or update one product in Merchant Center.
- * offerId must match the SKU.
+ * offerId is the shop product UUID. SKU is sent as its own attribute.
  */
 export async function pushMerchantProduct(input: {
   accessToken: string;
@@ -131,6 +134,11 @@ export async function pushMerchantProduct(input: {
     productAttributes.brand = input.product.brand;
   }
 
+  // Google has no sku field. MPN is the standard place for the shop SKU.
+  if (input.product.sku) {
+    productAttributes.mpn = input.product.sku;
+  }
+
   if (
     input.product.salePrice != null &&
     input.product.salePrice < input.product.price
@@ -152,6 +160,9 @@ export async function pushMerchantProduct(input: {
       contentLanguage: getMerchantLanguage(),
       feedLabel: getMerchantFeedLabel(),
       productAttributes,
+      customAttributes: input.product.sku
+        ? [{ name: "sku", value: input.product.sku }]
+        : [],
     }),
   });
 

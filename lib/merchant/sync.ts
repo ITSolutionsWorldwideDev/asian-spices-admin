@@ -8,7 +8,6 @@ import {
   getMerchantProductById,
   getNlMerchantProducts,
 } from "@/lib/merchant/price";
-import { pool } from "@/core/db";
 
 /** Sync NL products to Merchant Center. Does not change store prices. */
 export async function syncMerchantPrices() {
@@ -41,12 +40,7 @@ export async function syncOneMerchantProduct(productId: string) {
 
   // Inactive or incomplete products should not stay listed
   if (!product || product.status !== 1) {
-    const skuResult = await pool.query(
-      `SELECT sku FROM store_products WHERE id = $1`,
-      [productId],
-    );
-    const sku = String(skuResult.rows[0]?.sku || "").trim();
-    if (sku) await removeOneMerchantProduct(sku);
+    await removeOneMerchantProduct(productId);
     return;
   }
 
@@ -54,13 +48,13 @@ export async function syncOneMerchantProduct(productId: string) {
   await pushMerchantProduct({ accessToken, product });
 }
 
-/** Delete one SKU from Merchant Center. */
+/** Delete one Product-ID from Merchant Center. */
 export async function removeOneMerchantProduct(offerId: string) {
-  const sku = String(offerId || "").trim();
-  if (!sku) return;
+  const id = String(offerId || "").trim();
+  if (!id) return;
 
   const accessToken = await getAccessToken();
-  await deleteMerchantProduct({ accessToken, offerId: sku });
+  await deleteMerchantProduct({ accessToken, offerId: id });
 }
 
 /** Safe wrapper: admin product save must succeed even if Google fails. */
