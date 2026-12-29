@@ -20,6 +20,10 @@ export type MerchantProduct = MerchantProductInput & {
   status: number;
 };
 
+export type MerchantProductLookup =
+  | { ok: true; product: MerchantProduct }
+  | { ok: false; reason: string; status?: number };
+
 /** Same VAT rule as the storefront: category → global → 21%. */
 function resolveTaxRate(taxRules: TaxRule[], categoryId?: string | null) {
   const matching = taxRules.find(
@@ -270,23 +274,39 @@ const merchantProductSelect = `
   ) img ON true
 `;
 
+function getMerchantSkipReason(product: any, taxRules: TaxRule[]): string | null {
+  const productId = String(product.id || "").trim();
+  const sku = String(product.sku || "").trim();
+  if (!productId) return "product id is missing";
+  if (!sku) return "SKU is missing";
+
+  const taxRate = resolveTaxRate(taxRules, product.category_id);
+  const { currentPrice } = getStorefrontPrices(product, taxRate);
+  if (!(currentPrice > 0)) {
+    return "no active NL store price, so Merchant Center price is 0";
+  }
+
+  const title = String(product.name || "").trim();
+  if (!title) return "product title is missing";
+  if (!String(product.slug || "").trim()) return "product slug is missing";
+  if (!toImageLink(product)) return "product image is missing";
+
+  return null;
+}
+
 function mapMerchantProduct(
   product: any,
   taxRules: TaxRule[],
 ): MerchantProduct | null {
+  if (getMerchantSkipReason(product, taxRules)) return null;
+
   const productId = String(product.id || "").trim();
   const sku = String(product.sku || "").trim();
-  if (!productId || !sku) return null;
-
   const taxRate = resolveTaxRate(taxRules, product.category_id);
   const { currentPrice, originalPrice } = getStorefrontPrices(product, taxRate);
-  if (!(currentPrice > 0)) return null;
-
   const title = String(product.name || "").trim();
   const link = toProductLink(product);
   const imageLink = toImageLink(product);
-  if (!title || !product.slug || !imageLink) return null;
-
   const stock = Number(product.total_available_stock ?? product.quantity ?? 0);
   const hasSale = originalPrice != null && originalPrice > currentPrice;
 
@@ -310,12 +330,38 @@ function mapMerchantProduct(
 export async function getMerchantProductById(
   productId: string,
 ): Promise<MerchantProduct | null> {
+  const lookup = await lookupMerchantProductById(productId);
+  return lookup.ok ? lookup.product : null;
+}
+
+/** Same as getMerchantProductById, but also explains why a product was skipped. */
+export async function lookupMerchantProductById(
+  productId: string,
+): Promise<MerchantProductLookup> {
   const taxRules = await loadTaxRules();
   const result = await pool.query(`${merchantProductSelect} WHERE p.id = $1`, [
     productId,
   ]);
-  if (!result.rows.length) return null;
-  return mapMerchantProduct(result.rows[0], taxRules);
+  if (!result.rows.length) {
+    return { ok: false, reason: "product was not found in the database" };
+  }
+
+  const row = result.rows[0];
+  const skipReason = getMerchantSkipReason(row, taxRules);
+  if (skipReason) {
+    return {
+      ok: false,
+      reason: skipReason,
+      status: Number(row.status),
+    };
+  }
+
+  const product = mapMerchantProduct(row, taxRules);
+  if (!product) {
+    return { ok: false, reason: "product could not be prepared for Merchant Center" };
+  }
+
+  return { ok: true, product };
 }
 
 /** Load active NL products that can be sent to Merchant Center. */

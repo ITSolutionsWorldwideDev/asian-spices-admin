@@ -16,9 +16,12 @@ export async function GET(req: Request) {
 
   try {
     const result = await syncMerchantPrices();
-    return NextResponse.json({ success: true, ...result });
+    if (result.failed > 0) {
+      console.error("[merchant] cron sync failed:", result.errors);
+    }
+    return NextResponse.json({ success: result.failed === 0, ...result });
   } catch (error: any) {
-    console.error("Merchant price sync failed:", error);
+    console.error("[merchant] cron sync failed:", error);
     return NextResponse.json(
       { success: false, error: error?.message || "Sync failed" },
       { status: 500 },

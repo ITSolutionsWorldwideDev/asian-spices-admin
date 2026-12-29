@@ -26,7 +26,19 @@ function readServiceAccount(): ServiceAccount {
     throw new Error("GOOGLE_MERCHANT_SA_JSON is missing");
   }
 
-  const parsed = JSON.parse(raw) as ServiceAccount;
+  let parsed: ServiceAccount;
+  try {
+    parsed = JSON.parse(raw) as ServiceAccount;
+  } catch {
+    throw new Error("GOOGLE_MERCHANT_SA_JSON is not valid JSON");
+  }
+
+  if (!parsed.client_email || !parsed.private_key) {
+    throw new Error(
+      "GOOGLE_MERCHANT_SA_JSON is missing client_email or private_key",
+    );
+  }
+
   return {
     client_email: parsed.client_email,
     // Env values often store the key with escaped newlines
@@ -39,6 +51,17 @@ export function hasMerchantConfig() {
     process.env.GOOGLE_MERCHANT_SA_JSON &&
       process.env.GOOGLE_MERCHANT_DATA_SOURCE_ID,
   );
+}
+
+export function getMissingMerchantConfig() {
+  const missing: string[] = [];
+  if (!process.env.GOOGLE_MERCHANT_SA_JSON) {
+    missing.push("GOOGLE_MERCHANT_SA_JSON");
+  }
+  if (!process.env.GOOGLE_MERCHANT_DATA_SOURCE_ID) {
+    missing.push("GOOGLE_MERCHANT_DATA_SOURCE_ID");
+  }
+  return missing;
 }
 
 function getMerchantAccountId() {
@@ -93,7 +116,11 @@ export async function getAccessToken() {
 
   const data = await res.json();
   if (!res.ok || !data.access_token) {
-    throw new Error(data.error_description || "Could not get Google access token");
+    throw new Error(
+      data.error_description ||
+        data.error ||
+        `Could not get Google access token (${res.status})`,
+    );
   }
 
   return String(data.access_token);
