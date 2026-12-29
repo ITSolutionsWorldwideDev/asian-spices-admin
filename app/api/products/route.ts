@@ -155,6 +155,11 @@ export async function POST(req: NextRequest) {
       RETURNING *
     `;
 
+    const quantity =
+      Number.isFinite(Number(body.quantity)) && Number(body.quantity) >= 1
+        ? Number(body.quantity)
+        : 99999;
+
     const productResult = await client.query(productInsertQuery, [
       body.name,
       slug,
@@ -172,9 +177,7 @@ export async function POST(req: NextRequest) {
       body.purchase_price || null,
       body.customer_type || "B2C",
       body.promo_code || null,
-      Number.isFinite(Number(body.quantity)) && Number(body.quantity) >= 1
-        ? Number(body.quantity)
-        : 99999,
+      quantity,
       body.discount_type || null,
       body.discount_value || null,
       body.status ?? 1,
@@ -238,7 +241,7 @@ export async function POST(req: NextRequest) {
         FROM unnest($4::uuid[]) AS s(id)
         ON CONFLICT (store_id, product_id) DO NOTHING
         `,
-        [productId, body.base_price ?? 0, body.quantity ?? 0, storeIds],
+        [productId, body.base_price ?? 0, quantity, storeIds],
       );
     }
 
