@@ -8,11 +8,13 @@ import {
   filenameToMatchKey,
   filenameToMatchKeyWithoutWeight,
 } from "@/lib/products/imageMatchKey";
+import { syncManyMerchantProductsSafe } from "@/lib/merchant/sync";
 
 export async function POST() {
   await requirePlatformAdmin();
 
   const client = await pool.connect();
+  let committed = false;
 
   try {
     await client.query("BEGIN");
@@ -59,6 +61,7 @@ export async function POST() {
     let linked = 0;
     let skipped = 0;
     const unmatched: string[] = [];
+    const linkedProductIds: string[] = [];
 
     for (const media of mediaRes.rows) {
       const mediaId = String(media.media_id);
@@ -94,9 +97,15 @@ export async function POST() {
       linked++;
       productsWithImages.add(productId);
       linkedMediaIds.add(mediaId);
+      linkedProductIds.push(String(productId));
     }
 
     await client.query("COMMIT");
+    committed = true;
+    client.release();
+
+    // Import syncs before images exist, so send products after linking.
+    await syncManyMerchantProductsSafe(linkedProductIds);
 
     return NextResponse.json({
       success: true,
@@ -106,12 +115,16 @@ export async function POST() {
       unmatched: unmatched.slice(0, 30),
     });
   } catch (err: any) {
-    await client.query("ROLLBACK");
+    if (!committed) {
+      await client.query("ROLLBACK");
+    }
     return NextResponse.json(
       { error: "Failed to link images", detail: err.message },
       { status: 500 },
     );
   } finally {
-    client.release();
+    if (!committed) {
+      client.release();
+    }
   }
 }
