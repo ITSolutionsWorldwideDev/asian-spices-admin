@@ -1,6 +1,8 @@
 // core/order-routing/index.ts
 import { AppError } from "./errors";
 
+export { isOrderTimeoutEnabled } from "./timeout";
+
 /* ================= TYPES ================= */
 
 type StoreCandidate = {
@@ -32,6 +34,7 @@ export const ORDER_EVENTS = {
 
 // ⚠️ move to env later
 const DEFAULT_STORE_ID = "afef3fd5-c31a-440a-ae56-99eca0b24359";
+const ALEXANDRIA_STORE_ID = "ddb57c2f-5c4e-4b9d-882c-a2942d93fd29";
 
 /* ================= CORE ================= */
 
@@ -155,6 +158,8 @@ export const assignDefaultStore = async (client: any, orderId: string) => {
     );
   }
 
+  await releaseOtherStoreAllocations(client, orderId, DEFAULT_STORE_ID);
+
   await client.query(
     `
     UPDATE store_orders
@@ -199,10 +204,129 @@ const createAllocations = async (
 
     ON CONFLICT (order_id, order_item_id, store_id)
     DO UPDATE SET
-      allocated_quantity = EXCLUDED.allocated_quantity
+      allocated_quantity = EXCLUDED.allocated_quantity,
+      status = CASE
+        WHEN order_item_allocations.status = 'fulfilled' THEN 'fulfilled'
+        ELSE 'pending'
+      END
   `,
     [storeId, orderId],
   );
+};
+
+const releaseOtherStoreAllocations = async (
+  client: any,
+  orderId: string,
+  keepStoreId: string,
+) => {
+  await client.query(
+    `
+    UPDATE order_item_allocations
+    SET status = 'rejected'
+    WHERE order_id = $1
+      AND store_id <> $2
+      AND status IN ('pending', 'assigned')
+    `,
+    [orderId, keepStoreId],
+  );
+};
+
+const getAlexandriaStoreId = async (client: any) => {
+  const { rows } = await client.query(
+    `
+    SELECT id
+    FROM stores
+    WHERE slug = 'toko-alexandria'
+       OR name ILIKE '%alexandria%'
+    LIMIT 1
+    `,
+  );
+
+  return rows[0]?.id || ALEXANDRIA_STORE_ID;
+};
+
+const storeHasAllItems = async (
+  client: any,
+  orderId: string,
+  storeId: string,
+) => {
+  if (!storeId) return false;
+
+  const { rows } = await client.query(
+    `
+    SELECT
+      COUNT(*) FILTER (
+        WHERE (oi.quantity - COALESCE(oi.fulfilled_quantity, 0)) > 0
+      ) AS needed,
+      COUNT(*) FILTER (
+        WHERE (oi.quantity - COALESCE(oi.fulfilled_quantity, 0)) > 0
+          AND spc.status = 1
+          AND COALESCE(spc.quantity, 0) >= (oi.quantity - COALESCE(oi.fulfilled_quantity, 0))
+      ) AS matched
+    FROM store_order_items oi
+    LEFT JOIN store_product_catalog spc
+      ON spc.product_id = oi.product_id
+     AND spc.store_id = $2
+    WHERE oi.order_id = $1
+    `,
+    [orderId, storeId],
+  );
+
+  const needed = Number(rows[0]?.needed || 0);
+  const matched = Number(rows[0]?.matched || 0);
+  return needed > 0 && needed === matched;
+};
+
+const assignStoreTo = async (
+  client: any,
+  orderId: string,
+  storeId: string,
+  message: string,
+) => {
+  await releaseOtherStoreAllocations(client, orderId, storeId);
+
+  await client.query(
+    `
+    UPDATE store_orders
+    SET current_store_id = $1,
+        routing_status = 'assigned'
+    WHERE id = $2
+    `,
+    [storeId, orderId],
+  );
+
+  await createAllocations(client, orderId, storeId);
+
+  const { rows: attempts } = await client.query(
+    `
+    SELECT COUNT(*)::int AS n
+    FROM order_routing_attempts
+    WHERE order_id = $1
+    `,
+    [orderId],
+  );
+
+  await client.query(
+    `
+    INSERT INTO order_routing_attempts
+    (order_id, store_id, attempt_number, status)
+    VALUES ($1, $2, $3, 'pending')
+    `,
+    [orderId, storeId, Number(attempts[0]?.n || 0) + 1],
+  );
+
+  await logOrderEvent(client, {
+    orderId,
+    eventType: ORDER_EVENTS.ASSIGNED,
+    storeId,
+    message,
+  });
+
+  return {
+    success: true,
+    type: "single_store",
+    store_id: storeId,
+  };
 };
 
 /* ================= ORDER STATUS ================= */
@@ -354,104 +478,64 @@ export const isTimeoutExceeded = async (client: any, attempt: any) => {
 /* ================= MAIN ROUTING ================= */
 export const assignNextStore = async (client: any, orderId: string) => {
   const order = await getOrderContext(client, orderId);
+  const alexandriaStoreId = await getAlexandriaStoreId(client);
 
-  // fallback after 3 rejections
-  if ((order.rejection_count || 0) >= 3) {
+  const { rows: attempts } = await client.query(
+    `
+    SELECT store_id
+    FROM order_routing_attempts
+    WHERE order_id = $1
+    `,
+    [orderId],
+  );
+  const tried = attempts.map((a: any) => a.store_id);
+
+  // Head Office reassigns to another store that has every remaining item
+  if (
+    order.current_store_id === DEFAULT_STORE_ID &&
+    String(order.routing_status || "").toLowerCase() === "assigned"
+  ) {
+    const { rows: stores } = await client.query(
+      `
+      SELECT id
+      FROM stores
+      WHERE status = 'active'
+        AND id <> $1
+      ORDER BY name
+      `,
+      [DEFAULT_STORE_ID],
+    );
+
+    for (const store of stores) {
+      if (tried.includes(store.id)) continue;
+      if (await storeHasAllItems(client, orderId, store.id)) {
+        return assignStoreTo(
+          client,
+          orderId,
+          store.id,
+          "Head Office reassigned order to another store",
+        );
+      }
+    }
+
     return assignDefaultStore(client, orderId);
   }
 
-  // FULL STORE MATCH
-  const fullStores = await getStoresThatCanFulfillAllItems(
-    client,
-    orderId,
-    order.shipping_country,
-  );
-  
-
-  console.log(' assignNextStore fullStores ==== ',fullStores);
-
-  // filter open stores only
-  const openStores = [];
-
-  for (const store of fullStores) {
-    const isOpen = await isStoreOpenNow(client, store.store_id);
-
-    if (isOpen) {
-      openStores.push(store);
-    }
-  }
-
-  console.log(' assignNextStore openStores ==== ',openStores);
-
-  if (openStores.length > 0) {
-    const sorted = sortStores(
-      openStores,
-      Number(order.shipping_latitude),
-      Number(order.shipping_longitude),
-    );
-
-    const { rows: attempts } = await client.query(
-      `
-      SELECT store_id
-      FROM order_routing_attempts
-      WHERE order_id = $1
-    `,
-      [orderId],
-    );
-
-    const tried = attempts.map((a: any) => a.store_id);
-
-    console.log("assignNextStore tried ===== ", tried);
-
-    const nextStore = sorted.find((s) => !tried.includes(s.store_id));
-
-    console.log("assignNextStore nextStore ===== ", nextStore);
-
-    if (!nextStore) {
-      return assignDefaultStore(client, orderId);
-    }
-
-    await client.query(
-      `
-      UPDATE store_orders
-      SET current_store_id = $1,
-          routing_status = 'assigned'
-      WHERE id = $2
-    `,
-      [nextStore.store_id, orderId],
-    );
-
-    await createAllocations(client, orderId, nextStore.store_id);
-
-    await client.query(
-      `
-      INSERT INTO order_routing_attempts
-      (
-        order_id,
-        store_id,
-        attempt_number,
-        status
-      )
-      VALUES ($1,$2,$3,'pending')
-    `,
-      [orderId, nextStore.store_id, attempts.length + 1],
-    );
-
-    await logOrderEvent(client, {
+  // New order, or current store cannot keep it:
+  // Alexandria if every item is in stock there, otherwise Head Office
+  if (
+    alexandriaStoreId &&
+    !tried.includes(alexandriaStoreId) &&
+    (await storeHasAllItems(client, orderId, alexandriaStoreId))
+  ) {
+    return assignStoreTo(
+      client,
       orderId,
-      eventType: ORDER_EVENTS.CREATED,
-      storeId: nextStore.store_id,
-      message: "Assigned to nearest eligible store",
-    });
-
-    return {
-      success: true,
-      type: "single_store",
-      store_id: nextStore.store_id,
-    };
+      alexandriaStoreId,
+      "Assigned to Toko Alexandria",
+    );
   }
 
-  // No eligible open store → assign fully to Asian Spices Head Office
   return assignDefaultStore(client, orderId);
 };
 

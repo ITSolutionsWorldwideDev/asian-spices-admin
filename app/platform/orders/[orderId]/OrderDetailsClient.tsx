@@ -105,9 +105,11 @@ export default function OrderDetailsClient({ orderId }: { orderId: string }) {
             <p className="text-gray-500">
               Placed on {new Date(order.created_at).toLocaleString()}
             </p>
-            <p className="text-gray-500">
-              Deadline {new Date(order.deadline).toLocaleString()}
-            </p>
+            {order.timeout_enabled && order.deadline && (
+              <p className="text-gray-500">
+                Deadline {new Date(order.deadline).toLocaleString()}
+              </p>
+            )}
           </div>
 
           {actionState.reassign.disabled && actionState.reassign.reason && (
@@ -269,7 +271,9 @@ export default function OrderDetailsClient({ orderId }: { orderId: string }) {
         {/* 🔥 TIMELINE */}
         <OrderTimeline events={events} />
 
-        <OrderCountdown deadline={order.deadline} />
+        {order.timeout_enabled && order.deadline && (
+          <OrderCountdown deadline={order.deadline} />
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/core/db";
+import { isOrderTimeoutEnabled } from "@/core/order-routing";
 
 export async function GET(
   req: NextRequest,
@@ -98,6 +99,7 @@ export async function GET(
     }));
 
     order.items = parsedItems;
+    order.timeout_enabled = isOrderTimeoutEnabled();
 
     return NextResponse.json({ order });
   } catch (error: any) {

@@ -11,6 +11,7 @@ import { pool } from "@/core/db";
 
 import {
   assignNextStore,
+  isOrderTimeoutEnabled,
   logOrderEvent,
   ORDER_EVENTS,
 } from "@/core/order-routing";
@@ -25,6 +26,16 @@ export async function GET(req: Request) {
   // if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
   //   return new Response("Unauthorized", { status: 401 });
   // }
+
+  void req;
+
+  if (!isOrderTimeoutEnabled()) {
+    return NextResponse.json({
+      success: true,
+      skipped: true,
+      reason: "Order timeout is disabled",
+    });
+  }
 
   const client = await pool.connect();
 
