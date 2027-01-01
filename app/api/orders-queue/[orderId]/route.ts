@@ -3,6 +3,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/core/db";
 import { getCurrentStoreAPI } from "@/lib/auth/guards";
+import {
+  getOrderOffers,
+  getOrderProductIds,
+  withBundleOrderProducts,
+  withItemOfferLabels,
+} from "@/lib/orders/order-discounts";
 
 interface AllocatedItemRow {
   allocation_id: string;
@@ -91,7 +97,8 @@ export async function GET(
         oia.allocated_quantity AS quantity, -- The split quantity this store is responsible for
         sp.id AS product_id,
         sp.name,
-        sp.sku,  
+        sp.sku,
+        sp.category_id,
         oia.status AS allocation_status,
         COALESCE(sp.quantity, 0) as available_stock,
         oi.price
@@ -125,13 +132,21 @@ export async function GET(
     );
 
     // Use order totals directly from store_orders
+    const offers = withBundleOrderProducts(
+      await getOrderOffers(orderId),
+      await getOrderProductIds(orderId),
+    );
+    const discountAmount = Number(orderData.discount_amount || 0);
+
     const orderDetails = {
       ...orderData,
       subtotal: Number(orderData.subtotal || 0),
       tax_amount: Number(orderData.tax_amount || 0),
       shipping_amount: Number(orderData.shipping_amount || 0),
       total_amount: Number(orderData.total_amount || 0),
-      items: formattedItems,
+      discount_amount: discountAmount,
+      offers,
+      items: withItemOfferLabels(formattedItems, offers, discountAmount),
     };
 
     return NextResponse.json({ order: orderDetails });

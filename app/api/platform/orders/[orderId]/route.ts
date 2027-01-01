@@ -3,6 +3,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/core/db";
 import { isOrderTimeoutEnabled } from "@/core/order-routing";
+import {
+  getOrderOffers,
+  getOrderProductIds,
+  withBundleOrderProducts,
+} from "@/lib/orders/order-discounts";
 
 export async function GET(
   req: NextRequest,
@@ -56,10 +61,13 @@ export async function GET(
       `
         SELECT 
             oi.id,
+            oi.product_id,
             oi.quantity,
+            oi.price,
             COALESCE(oi.fulfilled_quantity, 0) as fulfilled_quantity,
             oi.status,
             p.name as product_name,
+            p.sku,
             
             COALESCE(
             (
@@ -99,6 +107,10 @@ export async function GET(
     }));
 
     order.items = parsedItems;
+    order.offers = withBundleOrderProducts(
+      await getOrderOffers(orderId),
+      await getOrderProductIds(orderId),
+    );
     order.timeout_enabled = isOrderTimeoutEnabled();
 
     return NextResponse.json({ order });

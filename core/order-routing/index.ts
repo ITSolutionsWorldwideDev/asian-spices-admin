@@ -261,7 +261,12 @@ const storeHasAllItems = async (
       COUNT(*) FILTER (
         WHERE (oi.quantity - COALESCE(oi.fulfilled_quantity, 0)) > 0
           AND spc.status = 1
-          AND COALESCE(spc.quantity, 0) >= (oi.quantity - COALESCE(oi.fulfilled_quantity, 0))
+          AND COALESCE(spc.quantity, 0) >= (
+            SELECT COALESCE(SUM(soi.quantity - COALESCE(soi.fulfilled_quantity, 0)), 0)
+            FROM store_order_items soi
+            WHERE soi.order_id = oi.order_id
+              AND soi.product_id = oi.product_id
+          )
       ) AS matched
     FROM store_order_items oi
     LEFT JOIN store_product_catalog spc
@@ -696,7 +701,10 @@ export const getStoresThatCanFulfillAllItems = async (
       AND sa.country = $2
       AND spc.status = 1
       AND spc.quantity >= (
-        oi.quantity - COALESCE(oi.fulfilled_quantity,0)
+        SELECT COALESCE(SUM(soi.quantity - COALESCE(soi.fulfilled_quantity, 0)), 0)
+        FROM store_order_items soi
+        WHERE soi.order_id = oi.order_id
+          AND soi.product_id = oi.product_id
       )
 
     GROUP BY

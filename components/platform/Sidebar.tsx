@@ -101,6 +101,7 @@ const PLATFORM_MENU = [
       },
       { label: "Media", link: "/media", icon: "table-plus", submenu: false },
       { label: "Promos", link: "/products/promos", icon: "gift", submenu: false },
+      { label: "Discounts", link: "/products/discounts", icon: "discount", submenu: false },
     ],
   },
 

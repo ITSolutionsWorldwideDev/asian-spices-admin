@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import OrderTimeline from "@/components/platform/orders/OrderTimeline";
 import { CheckCircle, AlertTriangle, XCircle } from "lucide-react";
 import OrderCountdown from "@/components/store/OrderCountdown";
@@ -13,6 +13,9 @@ import { getOrderActionState } from "@/lib/orders/actions";
 import { useToast } from "@/components/ui";
 import LoaderOverlay from "@/components/layout/loader-overlay";
 import StoreOrderFulfillment from "@/components/shared/StoreOrderFulfillment";
+import BundleOrderContents from "@/components/orders/BundleOrderContents";
+import OrderOfferNotice from "@/components/orders/OrderOfferNotice";
+import { groupOrderItemsByBundles } from "@/lib/orders/group-order-bundles";
 
 export default function OrderDetailsClient({ orderId }: { orderId: string }) {
   const [order, setOrder] = useState<any>(null);
@@ -44,6 +47,11 @@ export default function OrderDetailsClient({ orderId }: { orderId: string }) {
   useEffect(() => {
     fetchData();
   }, [orderId]);
+
+  const groupedItems = useMemo(
+    () => groupOrderItemsByBundles(order?.items || [], order?.offers),
+    [order],
+  );
 
   const actionState = getOrderActionState(order ?? null);
 
@@ -210,7 +218,70 @@ export default function OrderDetailsClient({ orderId }: { orderId: string }) {
         <div className="bg-white rounded shadow mb-6 p-4">
           <h2 className="font-semibold mb-4">Order Items</h2>
 
-          {order.items.map((item: any) => (
+          <div className="mb-4">
+            <OrderOfferNotice
+              offers={order.offers}
+              discountAmount={order.discount_amount}
+            />
+          </div>
+
+          {groupedItems.bundles.map((bundle) => (
+            <div key={bundle.key} className="border-b py-3">
+              <div className="flex justify-between gap-4">
+                <div>
+                  <p className="font-medium">{bundle.name}</p>
+                  <p className="text-sm text-gray-500">
+                    Bundle of {bundle.items.length} products · Qty {bundle.quantity}
+                  </p>
+                  <BundleOrderContents products={bundle.items} showSku />
+                </div>
+                <p className="font-semibold whitespace-nowrap">
+                  €{(bundle.unitPrice * bundle.quantity).toFixed(2)}
+                </p>
+              </div>
+              <div className="mt-3 space-y-2">
+                {bundle.items.map((item: any) => (
+                  <div key={item.id} className="rounded bg-gray-50 px-3 py-2">
+                    <p className="text-sm font-medium">{item.product_name}</p>
+                    <p className="text-xs text-gray-500 font-mono">
+                      {item.sku || "—"}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {item.fulfilled_quantity} / {item.quantity} fulfilled
+                    </p>
+                    <div className="mt-2 space-y-1">
+                      {(item.allocations || []).map((a: any, i: number) => (
+                        <div
+                          key={i}
+                          className="flex justify-between items-center text-sm"
+                        >
+                          <div>
+                            <p className="font-medium">
+                              {a.store_name || a.store_id}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              {a.fulfilled_quantity} / {a.allocated_quantity}{" "}
+                              fulfilled
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-1 rounded-full text-xs font-semibold ${getStatusBadge(
+                              a.status,
+                            )}`}
+                          >
+                            {getStatusIcon(a.status)}
+                            {a.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {groupedItems.items.map((item: any) => (
             <div key={item.id} className="border-b py-3">
               <div className="flex justify-between">
                 <div>

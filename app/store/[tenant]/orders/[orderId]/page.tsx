@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import {
   ChevronLeft,
@@ -15,6 +15,9 @@ import {
 } from "react-feather";
 import { useToast } from "@/components/ui";
 import Link from "next/link";
+import OrderOfferNotice from "@/components/orders/OrderOfferNotice";
+import { groupOrderItemsByBundles } from "@/lib/orders/group-order-bundles";
+import type { OrderOffer } from "@/lib/orders/order-discounts";
 
 type OrderItem = {
   order_item_id: string;
@@ -25,6 +28,7 @@ type OrderItem = {
   fulfilled_quantity: number;
   available_stock?: number;
   price: number;
+  offer_label?: string;
 };
 
 type OrderDetail = {
@@ -40,6 +44,8 @@ type OrderDetail = {
   subtotal: string | number;
   tax_amount: string | number;
   shipping_amount: string | number;
+  discount_amount?: string | number;
+  offers?: OrderOffer[];
 
   // Logistics tracking fields
   tracking_number: string | null;
@@ -85,6 +91,10 @@ export default function OrderDetailPage() {
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const groupedItems = useMemo(
+    () => groupOrderItemsByBundles(order?.items || [], order?.offers),
+    [order],
+  );
 
   const [loading, setLoading] = useState(true);
   const [shippingMethodId, setShippingMethodId] = useState("");
@@ -674,6 +684,11 @@ export default function OrderDetailPage() {
           </div>
         </div>
 
+        <OrderOfferNotice
+          offers={order.offers}
+          discountAmount={order.discount_amount}
+        />
+
         {/* Dynamic Products Selection Matrix Spreadsheet Layout */}
         <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
           <div className="p-4 border-b bg-gray-50 flex items-center gap-2">
@@ -682,6 +697,7 @@ export default function OrderDetailPage() {
               Line Items Manifest Registry
             </h4>
           </div>
+          <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
               <tr className="bg-gray-50 text-xs font-semibold uppercase text-gray-500 border-b">
@@ -690,11 +706,88 @@ export default function OrderDetailPage() {
                 {/* <th className="p-4 text-center">Catalog Stock</th> */}
                 <th className="p-4 text-center">Ordered Qty</th>
                 <th className="p-4 text-center w-36">Dispatch Quantity</th>
+                <th className="p-4">Offer</th>
                 <th className="p-4 text-right">Gross Total Price</th>
               </tr>
             </thead>
             <tbody className="divide-y">
-              {order.items.map((item) => (
+              {groupedItems.bundles.map((bundle) => (
+                <tr key={bundle.key} className="hover:bg-gray-50/40 transition">
+                  <td className="p-4 font-medium text-gray-900">
+                    {bundle.name}
+                    <p className="mt-1 text-xs font-normal text-gray-500">
+                      Bundle of {bundle.items.length} products
+                    </p>
+                  </td>
+                  <td className="p-4 text-center text-gray-400 font-mono text-xs">
+                    —
+                  </td>
+                  <td className="p-4 text-center font-bold text-gray-500">
+                    {bundle.quantity}
+                  </td>
+                  <td className="p-4 text-center text-sm text-gray-500">
+                    {bundle.items.length} products
+                  </td>
+                  <td className="p-4 text-sm text-green-800">
+                    {bundle.offerLabel}
+                  </td>
+                  <td className="p-4 text-right font-semibold text-gray-900">
+                    €{(bundle.unitPrice * bundle.quantity).toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+              {groupedItems.bundles.flatMap((bundle) =>
+                bundle.items.map((bundleItem) => {
+                  const item =
+                    order.items.find(
+                      (entry) => entry.order_item_id === bundleItem.order_item_id,
+                    ) || bundleItem;
+                  return (
+                    <tr
+                      key={`bundle-${bundle.key}-${item.order_item_id}`}
+                      className="bg-gray-50/60"
+                    >
+                      <td className="p-4 pl-8 text-sm text-gray-700">
+                        {item.name}
+                      </td>
+                      <td className="p-4 text-center text-gray-400 font-mono text-xs">
+                        {item.sku}
+                      </td>
+                      <td className="p-4 text-center font-bold text-gray-500">
+                        {bundleItem.quantity}
+                      </td>
+                      <td className="p-4 text-center">
+                        {isLocked ? (
+                          <span className="font-bold text-gray-900">
+                            {item.fulfilled_quantity} Fulfilling
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            max={item.quantity}
+                            value={item.fulfilled_quantity ?? 0}
+                            onChange={(e) =>
+                              updateLineFulfillQty(
+                                item.order_item_id,
+                                e.target.value,
+                              )
+                            }
+                            className="w-24 px-2 py-1 border rounded text-center text-sm font-bold bg-gray-50 focus:bg-white focus:outline-none"
+                          />
+                        )}
+                      </td>
+                      <td className="p-4 text-sm text-green-800">
+                        {bundle.offerLabel}
+                      </td>
+                      <td className="p-4 text-right text-sm text-gray-500">
+                        Included
+                      </td>
+                    </tr>
+                  );
+                }),
+              )}
+              {groupedItems.items.map((item) => (
                 <tr
                   key={item.order_item_id}
                   className="hover:bg-gray-50/40 transition"
@@ -732,6 +825,9 @@ export default function OrderDetailPage() {
                       />
                     )}
                   </td>
+                  <td className="p-4 text-sm text-green-800">
+                    {item.offer_label || "—"}
+                  </td>
                   <td className="p-4 text-right font-semibold text-gray-900">
                     €{(Number(item.price) * item.quantity).toFixed(2)}
                   </td>
@@ -739,6 +835,7 @@ export default function OrderDetailPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Freight and Logistics Control */}

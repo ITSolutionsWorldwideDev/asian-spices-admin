@@ -3,6 +3,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/core/db";
 import { getCurrentStoreAPI } from "@/lib/auth/guards";
+import {
+  getOrderOffers,
+  getOrderProductIds,
+  withBundleOrderProducts,
+  withItemOfferLabels,
+} from "@/lib/orders/order-discounts";
 
 export async function GET(
   req: NextRequest,
@@ -86,7 +92,8 @@ export async function GET(
         COALESCE(oia.fulfilled_quantity, 0) AS fulfilled_quantity,
         sp.id AS product_id,
         sp.name,
-        sp.sku,  
+        sp.sku,
+        sp.category_id,
         sp.quantity AS available_stock,
         oi.price
       FROM store_order_items oi
@@ -97,10 +104,17 @@ export async function GET(
       [orderId, storeId],
     );
 
+    const offers = withBundleOrderProducts(
+      await getOrderOffers(orderId),
+      await getOrderProductIds(orderId),
+    );
+    const discountAmount = Number(orderResult.rows[0].discount_amount || 0);
+
     return NextResponse.json({
       order: {
         ...orderResult.rows[0],
-        items: itemsResult.rows,
+        items: withItemOfferLabels(itemsResult.rows, offers, discountAmount),
+        offers,
       },
     });
   } catch (error) {

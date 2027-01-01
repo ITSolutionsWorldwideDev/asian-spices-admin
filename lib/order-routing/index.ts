@@ -50,7 +50,12 @@ export const getCandidateStores = async (
       WHERE oi.order_id = $1
         AND spc.status = 1
         AND sa.country = $2
-        AND spc.quantity >= oi.quantity
+        AND spc.quantity >= (
+          SELECT COALESCE(SUM(soi.quantity), 0)
+          FROM store_order_items soi
+          WHERE soi.order_id = oi.order_id
+            AND soi.product_id = oi.product_id
+        )
       GROUP BY spc.store_id, sa.latitude, sa.longitude, sa.country
       HAVING COUNT(DISTINCT oi.product_id) = (
         SELECT COUNT(DISTINCT product_id)
@@ -326,7 +331,12 @@ export const getStoresThatCanFulfillAllItems = async (
       AND COALESCE(oi.fulfilled_quantity,0) < oi.quantity
       AND spc.status = 1
       AND sa.country = $2
-      AND spc.quantity >= (oi.quantity - COALESCE(oi.fulfilled_quantity,0))
+      AND spc.quantity >= (
+        SELECT COALESCE(SUM(soi.quantity - COALESCE(soi.fulfilled_quantity, 0)), 0)
+        FROM store_order_items soi
+        WHERE soi.order_id = oi.order_id
+          AND soi.product_id = oi.product_id
+      )
     GROUP BY spc.store_id, sa.latitude, sa.longitude, sa.country
     HAVING COUNT(DISTINCT oi.product_id) = (
       SELECT COUNT(DISTINCT product_id)

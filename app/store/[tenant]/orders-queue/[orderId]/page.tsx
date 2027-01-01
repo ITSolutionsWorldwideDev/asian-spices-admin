@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ChevronLeft,
@@ -14,6 +14,10 @@ import {
 } from "react-feather";
 import { useToast } from "@/components/ui";
 import Link from "next/link";
+import OrderOfferNotice from "@/components/orders/OrderOfferNotice";
+import BundleOrderContents from "@/components/orders/BundleOrderContents";
+import { groupOrderItemsByBundles } from "@/lib/orders/group-order-bundles";
+import type { OrderOffer } from "@/lib/orders/order-discounts";
 
 type OrderItem = {
   order_item_id: string;
@@ -24,6 +28,7 @@ type OrderItem = {
   fulfilled_quantity: number;
   available_stock?: number;
   price: number;
+  offer_label?: string;
 };
 
 type OrderDetail = {
@@ -37,6 +42,8 @@ type OrderDetail = {
   subtotal: string | number;
   tax_amount: string | number;
   shipping_amount: string | number;
+  discount_amount?: string | number;
+  offers?: OrderOffer[];
   customer_city: string;
   customer_state: string;
   customer_country: string;
@@ -61,6 +68,11 @@ export default function OrderDetailPage() {
   // const { orderId } = useParams();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const router = useRouter();
+
+  const groupedItems = useMemo(
+    () => groupOrderItemsByBundles(order?.items || [], order?.offers),
+    [order],
+  );
 
   const [shippingStatus, setShippingStatus] = useState("");
 
@@ -191,8 +203,19 @@ export default function OrderDetailPage() {
   };
   */
 
+  const requiredQtyByProduct = order.items.reduce<Record<string, number>>(
+    (totals, item) => {
+      const productId = String(item.product_id || "");
+      totals[productId] = (totals[productId] || 0) + Number(item.quantity || 0);
+      return totals;
+    },
+    {},
+  );
+
   const isEligibleToAccept = order.items.every(
-    (item) => (item.available_stock ?? 0) >= item.quantity
+    (item) =>
+      (item.available_stock ?? 0) >=
+      (requiredQtyByProduct[String(item.product_id || "")] || item.quantity),
   );
 
   const handleQueueAction = async (action: "accept" | "reject") => {
@@ -294,6 +317,11 @@ export default function OrderDetailPage() {
           </div>
         </div>
 
+        <OrderOfferNotice
+          offers={order.offers}
+          discountAmount={order.discount_amount}
+        />
+
         {/* Simplified Item Table View Frame */}
         <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
           <div className="p-4 border-b bg-gray-50 flex items-center gap-2">
@@ -308,11 +336,44 @@ export default function OrderDetailPage() {
                   <th className="p-4 text-center">SKU</th>
                   {/* <th className="p-4 text-center">Catalog Stock</th> */}
                   <th className="p-4 text-center">Qty Demanded</th>
+                  <th className="p-4">Offer</th>
                   <th className="p-4 text-right">Price</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {order.items.map((item) => {
+                {groupedItems.bundles.map((bundle) => (
+                  <tr key={bundle.key} className="hover:bg-gray-50/50 transition">
+                    <td className="p-4 font-medium text-gray-900">
+                      {bundle.name}
+                      <p className="mt-1 text-xs font-normal text-gray-500">
+                        Bundle of {bundle.items.length} products
+                      </p>
+                      <BundleOrderContents
+                        products={bundle.items.map((item) => ({
+                          name: item.name,
+                          quantity: item.quantity,
+                        }))}
+                      />
+                    </td>
+                    <td className="p-4 text-center text-gray-500 font-mono text-xs">
+                      <span className="invisible font-sans text-sm font-medium">{bundle.name}</span>
+                      <p className="mt-1 invisible text-xs font-normal">
+                        Bundle of {bundle.items.length} products
+                      </p>
+                      <ul className="mt-2 space-y-0.5">
+                        {bundle.items.map((item) => (
+                          <li key={item.order_item_id}>{item.sku || "—"}</li>
+                        ))}
+                      </ul>
+                    </td>
+                    <td className="p-4 text-center font-bold text-gray-900">{bundle.quantity}</td>
+                    <td className="p-4 text-sm text-green-800">{bundle.offerLabel}</td>
+                    <td className="p-4 text-right font-semibold text-gray-900">
+                      €{(bundle.unitPrice * bundle.quantity).toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+                {groupedItems.items.map((item) => {
                   const hasStock = (item.available_stock ?? 0) >= item.quantity;
                   return (
                     <tr key={item.order_item_id} className="hover:bg-gray-50/50 transition">
@@ -324,6 +385,7 @@ export default function OrderDetailPage() {
                         </span>
                       </td> */}
                       <td className="p-4 text-center font-bold text-gray-900">{item.quantity}</td>
+                      <td className="p-4 text-sm text-green-800">{item.offer_label || "—"}</td>
                       <td className="p-4 text-right font-semibold text-gray-900">€{(item.price * item.quantity).toFixed(2)}</td>
                     </tr>
                   );
